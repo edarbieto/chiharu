@@ -1,0 +1,112 @@
+# Chiharu
+
+PlayStation Remote Play client for Nintendo Switch homebrew (`.nro`), built
+on the chiaki-ng core. The name is 千春, "a thousand springs", a counterpart
+to Chiaki (千秋, "a thousand autumns").
+
+References: Chiaki's Switch port and Akira. This project aims for a client
+that is simple to use and modular inside.
+
+## Main premise
+
+**The lowest possible latency and the smoothest possible playback.**
+
+This wins every trade-off. A feature, a visual effect or a convenience that
+adds input or video latency, or causes stutter, during a stream doesn't go in
+or must be optional and off by default. The UI must cost nothing while
+streaming.
+
+Known latency sources on Switch, to keep in mind from day one:
+
+- Input: Bluetooth controllers report less often than rail-attached Joy-Cons
+  (handheld). Reading input once per rendered frame adds up to a frame of
+  delay on top; input should be read and sent on its own thread, not tied to
+  the render loop.
+- Radio: Bluetooth and 2.4 GHz Wi-Fi share the Switch's radio. Recommend
+  5 GHz Wi-Fi to users.
+- Video: every queued frame (decode or present) adds a frame of delay. Keep
+  queues at the minimum and present as soon as a frame is decoded.
+
+## Agreed decisions
+
+- **Written from scratch.** Other Switch clients are useful references for
+  how the hardware behaves; no code is copied from them.
+- **License: AGPLv3**, because the core is AGPLv3. Source stays public.
+- **Third-party code lives under `library/` as git submodules**
+  (`library/borealis`, later `library/libchiaki-core`).
+- **libchiaki-core is an upstream submodule and is never patched.** Updating
+  it means moving the submodule and adapting to API changes. If something is
+  missing, send it upstream or solve it with the core's providers.
+- **Layers, dependencies only point down:**
+
+  ```
+  shell/    GUI. Only talks to engine. Replaceable.
+  engine/   stream, video decode/present, audio, input, consoles, settings.
+            No UI: reports state through events/callbacks, never calls the
+            shell. Returns states/codes; on-screen text lives in shell.
+  modules/  wireguard/, tailscale/. Each one a library behind a CMake option,
+            implementing a small tunnel interface that engine plugs into the
+            core's NetworkProvider. The app works with any of them turned off.
+  libchiaki-core   upstream submodule.
+  ```
+
+  A module never includes engine or shell; engine never includes shell.
+- **UI goal: best possible UX** with controller and touch, in the spirit of
+  the original Chiaki `.nro`: console list, flat settings, the system
+  keyboard (swkbd) for text input. Advanced options (button mapping, etc.)
+  can live in a config file instead of screens.
+- **UI toolkit: borealis (xfangfang's fork), pending a prototype.** Reasons:
+  Switch look and feel, focus navigation, touch, swkbd, animations and i18n
+  out of the box; proven with video streaming in Moonlight-Switch. Risk: it
+  is a heavy dependency. The shell
+  layer keeps it replaceable. Fallback to evaluate: Plutonium. Ruled out:
+  Dear ImGui (poor controller/touch UX), a custom deko3d UI (too much work).
+
+## What the core already gives us
+
+chiaki-ng-core (C++ API under `libchiaking/`; not added yet, the prototype
+doesn't need it) already builds for Switch: libnx crypto provider (`LIBCHIAKING_CRYPTO_LIBNX`),
+Switch threading, curl HTTP/WebSocket. Platform services are injected through
+`PlatformFactory` (threading, clock, random, network, crypto, http,
+websocket, gateway, secure datagram, diagnostics). Network modules hook in
+through `NetworkProvider`.
+
+## What we write
+
+- Hardware video decode (ffmpeg with the `nvtegra` hwaccel, an external
+  dependency) and presentation.
+- Audio output, input mapping (incl. gyro), Switch providers the core lacks.
+- Shell (UI) and settings storage.
+- Network modules: WireGuard via wg-nx (external library, used as a
+  dependency); Tailscale (our own code).
+
+## Build
+
+Needs devkitPro (`switch-dev` and the portlibs borealis uses) and
+`DEVKITPRO` set.
+
+```
+git submodule update --init    # not --recursive: glfw/SDL are desktop-only
+cmake -B build
+cmake --build build      # -> build/chiharu.nro
+```
+
+`-DUSE_DEKO3D=ON` switches borealis from OpenGL to deko3d. The romfs is
+assembled in the build tree from the borealis assets the library loads.
+
+## Next step: borealis prototype
+
+No streaming yet. Build on the Switch:
+
+1. Console list (fake entries are fine), with state and actions.
+2. A flat settings screen (resolution, fps, bitrate, toggles).
+3. Text input through the system keyboard.
+
+Measure and record here:
+
+- Feel with controller and with touch.
+- Startup time, `.nro` size, memory use.
+- Whether its renderer can coexist with our own video presentation
+  (deko3d vs OpenGL backend).
+
+If borealis doesn't convince, repeat the same prototype with Plutonium.
