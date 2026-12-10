@@ -4,6 +4,22 @@
 
 #include <cstdlib>
 
+#ifdef DEBUG
+#include <malloc.h>
+#include <switch.h>
+
+// Prototype measurement: heap in use every few seconds. The kernel's "used
+// memory" is useless here because libnx maps the whole heap at startup;
+// malloc's counters are what the app (and Mesa/deko3d) actually take.
+static void logMemory()
+{
+    struct mallinfo info = mallinfo();
+    brls::Logger::info("heap: {:.1f} MiB in use, {:.1f} MiB arena (applet type {})",
+        info.uordblks / 1048576.0, info.arena / 1048576.0,
+        static_cast<int>(appletGetAppletType()));
+}
+#endif
+
 int main()
 {
     if (!brls::Application::init())
@@ -22,6 +38,12 @@ int main()
     auto* frame = new brls::AppletFrame(tabs);
     frame->setTitle("Chiharu");
     brls::Application::pushActivity(new brls::Activity(frame));
+
+#ifdef DEBUG
+    brls::RepeatingTimer memoryTimer;
+    memoryTimer.setCallback(logMemory);
+    memoryTimer.start(5000);
+#endif
 
     while (brls::Application::mainLoop())
         ;

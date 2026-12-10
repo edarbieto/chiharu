@@ -4,6 +4,10 @@ cmake_minimum_required(VERSION 3.13)
 # Switch.cmake, so it has to run before project().
 set(PLATFORM_SWITCH ON CACHE BOOL "" FORCE)
 set(BOREALIS_LIBRARY ${CMAKE_CURRENT_SOURCE_DIR}/library/borealis/library)
+# deko3d by default: same UI as OpenGL with ~113 MiB less heap and a faster
+# start (see CLAUDE.md). Defined before borealis declares it, which keeps
+# borealis' own default (OFF) from winning.
+option(USE_DEKO3D "Use deko3d instead of OpenGL" ON)
 include(${BOREALIS_LIBRARY}/cmake/commonOption.cmake)
 include(${BOREALIS_LIBRARY}/cmake/toolchain.cmake)
 

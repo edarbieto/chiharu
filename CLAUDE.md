@@ -32,6 +32,10 @@ Known latency sources on Switch, to keep in mind from day one:
 - **Written from scratch.** Other Switch clients are useful references for
   how the hardware behaves; no code is copied from them.
 - **Default branch: `master`**, never `main`.
+- **borealis renders with deko3d, not OpenGL.** Measured with the same UI:
+  ~28 vs ~142 MiB of heap, faster start, smaller `.nro`; no visible
+  difference. deko3d is also the Switch's native GPU API, the likely base
+  for presenting video.
 - **License: AGPLv3**, because the core is AGPLv3. Source stays public.
 - **Third-party code lives under `library/` as git submodules**
   (`library/borealis`, later `library/libchiaki-core`).
@@ -83,7 +87,7 @@ through `NetworkProvider`.
 
 ## Build
 
-Needs devkitPro (`switch-dev` and the portlibs borealis uses) and
+Needs devkitPro (`switch-dev`, `deko3d`, `uam`, `switch-glm`) and
 `DEVKITPRO` set.
 
 ```
@@ -92,7 +96,8 @@ cmake -B build
 cmake --build build      # -> build/chiharu.nro
 ```
 
-`-DUSE_DEKO3D=ON` switches borealis from OpenGL to deko3d. The romfs is
+borealis renders with deko3d by default; `-DUSE_DEKO3D=OFF` switches to
+OpenGL (needs `switch-mesa`, `switch-glfw`). The romfs is
 assembled in the build tree from the borealis assets the library loads.
 
 ## Testing on the Switch
@@ -135,6 +140,14 @@ First run (2026-12-10, OpenGL backend, Debug):
   good.
 - Startup: ~0.3 s from borealis init to the first frame (log timestamps).
 - `.nro` size: 8.0 MB.
-- Pending: memory use, deko3d backend, renderer coexistence with video.
+- Memory (title mode, `mallinfo`): ~141-144 MiB of heap in use with the
+  OpenGL backend (likely mostly Mesa; deko3d will tell). The kernel's "used memory" is useless:
+  libnx maps the whole heap (~3.1 GiB in title mode) at startup.
+- swkbd blocks the main loop while open: nothing in a stream may depend on
+  the UI thread.
+- deko3d backend, same test: ~28-29 MiB of heap, ~0.12 s to the first
+  frame, `.nro` 2.5 MB. OpenGL (Mesa) costs ~113 MiB, ~0.16 s and 5.5 MB
+  more for the same UI.
+- Pending: renderer coexistence with video.
 - System locale `es-419` has no borealis strings (falls back to English):
   our own i18n will cover it.
