@@ -13,12 +13,16 @@ add_subdirectory(${BOREALIS_LIBRARY})
 
 add_executable(chiharu
     shell/main.cpp
+    shell/consoles_tab.cpp
+    shell/settings_tab.cpp
     # libnx service init/exit hooks that borealis' Switch platform expects.
     ${BOREALIS_LIBRARY}/lib/platforms/switch/switch_wrapper.c
 )
 set_target_properties(chiharu PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 target_compile_options(chiharu PRIVATE -ffunction-sections -fdata-sections)
 target_link_libraries(chiharu PRIVATE borealis)
+# switch_wrapper.c redirects stdout to nxlink only when DEBUG is defined.
+target_compile_definitions(chiharu PRIVATE $<$<CONFIG:Debug>:DEBUG>)
 
 # romfs is assembled in the build tree: only the borealis assets the library
 # itself loads (hints, system icons, material icons). The font comes from the
@@ -37,5 +41,17 @@ add_custom_target(chiharu.nro ALL DEPENDS chiharu
     COMMAND ${NX_NACPTOOL_EXE} --create Chiharu chiharu ${PROJECT_VERSION} chiharu.nacp
     COMMAND ${NX_ELF2NRO_EXE} chiharu.elf chiharu.nro --nacp=chiharu.nacp --romfsdir=${ROMFS_DIR}
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+    VERBATIM
+)
+
+# Sends the .nro to hbmenu's netloader (press Y on the Switch) and keeps the
+# console's stdout on this terminal. NXLINK_ADDR skips the broadcast lookup.
+find_program(NXLINK_EXE nxlink HINTS ${DEVKITPRO}/tools/bin REQUIRED)
+set(NXLINK_ADDR "" CACHE STRING "Switch IP for nxlink; empty means broadcast")
+add_custom_target(run DEPENDS chiharu.nro
+    COMMAND ${NXLINK_EXE} -s $<$<BOOL:${NXLINK_ADDR}>:-a> $<$<BOOL:${NXLINK_ADDR}>:${NXLINK_ADDR}> chiharu.nro
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+    USES_TERMINAL
+    COMMAND_EXPAND_LISTS
     VERBATIM
 )

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-#include <borealis.hpp>
+#include "tabs.hpp"
+
 #include <cstdlib>
 
 int main()
@@ -14,9 +15,13 @@ int main()
     brls::Application::createWindow("Chiharu");
     brls::Application::getPlatform()->setThemeVariant(brls::ThemeVariant::DARK);
 
-    auto* label = new brls::Label();
-    label->setText("Chiharu");
-    brls::Application::pushActivity(new brls::Activity(label));
+    auto* tabs = new brls::TabFrame();
+    tabs->addTab("Consoles", createConsolesTab);
+    tabs->addTab("Settings", createSettingsTab);
+
+    auto* frame = new brls::AppletFrame(tabs);
+    frame->setTitle("Chiharu");
+    brls::Application::pushActivity(new brls::Activity(frame));
 
     while (brls::Application::mainLoop())
         ;

@@ -31,6 +31,7 @@ Known latency sources on Switch, to keep in mind from day one:
 
 - **Written from scratch.** Other Switch clients are useful references for
   how the hardware behaves; no code is copied from them.
+- **Default branch: `master`**, never `main`.
 - **License: AGPLv3**, because the core is AGPLv3. Source stays public.
 - **Third-party code lives under `library/` as git submodules**
   (`library/borealis`, later `library/libchiaki-core`).
@@ -94,6 +95,22 @@ cmake --build build      # -> build/chiharu.nro
 `-DUSE_DEKO3D=ON` switches borealis from OpenGL to deko3d. The romfs is
 assembled in the build tree from the borealis assets the library loads.
 
+## Testing on the Switch
+
+Over the LAN with nxlink: on the Switch open hbmenu and press Y
+(netloader), then on the PC:
+
+```
+cmake -B build -DCMAKE_BUILD_TYPE=Debug   # Debug: stdout goes to nxlink
+cmake --build build --target run          # build, send, launch, show logs
+```
+
+`-DNXLINK_ADDR=<switch ip>` if the broadcast lookup fails. The PC must
+accept incoming TCP 28771 for the log stream. Launch hbmenu through a game
+(title mode, hold R) rather than the album: applet mode has less memory, so
+memory measurements only count in title mode. USB isn't used: nxlink is
+network-only, and copying over MTP is slower.
+
 ## Next step: borealis prototype
 
 No streaming yet. Build on the Switch:
@@ -110,3 +127,14 @@ Measure and record here:
   (deko3d vs OpenGL backend).
 
 If borealis doesn't convince, repeat the same prototype with Plutonium.
+
+First run (2026-12-10, OpenGL backend, Debug):
+
+- Screens 1-3 done in `shell/` (fake data). No crashes; delete, swkbd
+  text and numeric input work. First impression with controller and touch:
+  good.
+- Startup: ~0.3 s from borealis init to the first frame (log timestamps).
+- `.nro` size: 8.0 MB.
+- Pending: memory use, deko3d backend, renderer coexistence with video.
+- System locale `es-419` has no borealis strings (falls back to English):
+  our own i18n will cover it.
