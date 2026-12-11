@@ -147,12 +147,14 @@ Known latency sources on Switch, to keep in mind from day one:
   and swapping A/B and X/Y. Saved at once in the `chiharu/settings`
   record; they apply to the next stream. Settings appear only once they
   work: no placeholders.
-- **Languages: English and Spanish for now; German, French and Italian
-  next.** Strings live in `i18n/<locale>/chiharu.json` (borealis' i18n,
+- **Languages: English, Spanish, German, French and Italian.** Strings live in `i18n/<locale>/chiharu.json` (borealis' i18n,
   read through `tr()` in the shell), plus `hints.json` for borealis' own
   button hints. English is the fallback. The Switch reports Latin
-  American Spanish as `es-419` and Spain's as `es`: one Spanish, copied to
-  both when the romfs is assembled. A new language is a folder with those
+  American Spanish as `es-419` and Spain's as `es`, Canadian French as
+  `fr-CA` and France's as `fr`: one of each, copied to both when the
+  romfs is assembled. German, the longest, fits everywhere (checked on
+  the Switch). The German, French and Italian strings, the console's
+  menu names in them included, are unreviewed by a native speaker. A new language is a folder with those
   two files, and the same keys as English.
 - **The console list shows paired consoles at once** as "Looking for
   it..." and A on them waits until the search has placed them (home or
@@ -317,7 +319,7 @@ alignment, not the block height.)
 
 ## Pending
 
-- German, French and Italian strings (`i18n/de`, `fr`, `it`).
+- Have a native speaker review the German, French and Italian strings.
 
 ## Testing on the Switch
 

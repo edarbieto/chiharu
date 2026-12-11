@@ -1,0 +1,16 @@
+{
+  "ok": "OK",
+  "cancel": "Annuler",
+  "back": "Retour",
+  "exit": "Quitter",
+  "exit_hint": "Tu vas quitter cette application",
+  "open": "Ouvrir",
+  "on": "Activé",
+  "off": "Désactivé",
+  "delete": "Supprimer",
+  "save": "Enregistrer",
+  "input": "Saisir...",
+  "submit": "Envoyer",
+  "left": "Gauche",
+  "right": "Droite"
+}

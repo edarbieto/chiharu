@@ -1,0 +1,16 @@
+{
+  "ok": "OK",
+  "cancel": "Abbrechen",
+  "back": "Zurück",
+  "exit": "Beenden",
+  "exit_hint": "Die App wird beendet",
+  "open": "Öffnen",
+  "on": "Ein",
+  "off": "Aus",
+  "delete": "Löschen",
+  "save": "Speichern",
+  "input": "Eingeben...",
+  "submit": "Senden",
+  "left": "Links",
+  "right": "Rechts"
+}
