@@ -2,8 +2,9 @@
 #pragma once
 
 #include <borealis.hpp>
+#include <engine.hpp>
 
-brls::View* createConsolesTab();
+brls::View* createConsolesTab(chiharu::Engine& engine);
 brls::View* createSettingsTab();
 
 // A vertical, scrollable list of cells with the sidebar's padding, the

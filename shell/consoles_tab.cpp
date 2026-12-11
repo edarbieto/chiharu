@@ -1,153 +1,113 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//
-// Prototype: fake consoles, no engine yet.
 
 #include "tabs.hpp"
 
-#include <list>
+#include <map>
+#include <memory>
 #include <string>
-#include <vector>
 
 namespace
 {
 
-enum class State
+std::string presenceText(const chiharu::ConsoleInfo& console)
 {
-    Ready,
-    Standby,
-    Unregistered,
-};
-
-struct Console
-{
-    std::string name;
-    std::string host;
-    State state;
-};
-
-const char* stateText(State state)
-{
-    switch (state)
+    std::string text;
+    switch (console.presence)
     {
-        case State::Ready:
-            return "Ready";
-        case State::Standby:
-            return "Standby";
-        case State::Unregistered:
-            return "Not registered";
+        case chiharu::Presence::ready:
+            text = "Ready";
+            break;
+        case chiharu::Presence::standby:
+            text = "Standby";
+            break;
+        case chiharu::Presence::not_nearby:
+            text = "Not nearby";
+            break;
+        case chiharu::Presence::unknown:
+            text = "Unknown";
+            break;
     }
-    return "";
+    return console.paired ? text : text + ", not registered";
+}
+
+void notImplemented()
+{
+    auto* dialog = new brls::Dialog("Not implemented yet.");
+    dialog->addButton("OK", [] {});
+    dialog->open();
 }
 
 class ConsolesTab : public brls::ScrollingFrame
 {
   public:
-    ConsolesTab()
+    explicit ConsolesTab(chiharu::Engine& engine)
+        : engine(engine)
     {
-        list = addScrollingList(this);
+        list   = addScrollingList(this);
+        header = new brls::Header();
+        header->setTitle("On this network");
+        header->setSubtitle("Searching...");
+        list->addView(header);
 
-        auto* add = new brls::DetailCell();
-        add->setText("Add console by IP");
-        add->registerClickAction([this](brls::View*) {
-            brls::Application::getImeManager()->openForText(
-                [this](std::string host) {
-                    if (!host.empty())
-                        addConsole({ "PlayStation", host, State::Unregistered });
-                },
-                "Console IP address", "", 64);
-            return true;
+        // The listener runs on the engine's thread; views are only touched
+        // on the UI thread, and only while this tab still exists.
+        std::weak_ptr<bool> weak = alive;
+        engine.startSearch([this, weak](const chiharu::NetworkState& state) {
+            brls::sync([this, weak, state] {
+                if (weak.lock())
+                    show(state);
+            });
         });
-        list->addView(add);
+    }
 
-        addConsole({ "PS5", "192.0.2.10", State::Ready });
-        addConsole({ "PS5 Digital", "192.0.2.11", State::Standby });
-        addConsole({ "PS4 Pro", "192.0.2.12", State::Unregistered });
+    // TabFrame destroys the tab when another one is focused.
+    ~ConsolesTab() override
+    {
+        engine.stopSearch();
     }
 
   private:
+    chiharu::Engine& engine;
+    std::shared_ptr<bool> alive = std::make_shared<bool>(true);
     brls::Box* list;
-    // std::list: cells hold pointers to their console, which must stay put.
-    std::list<Console> consoles;
+    brls::Header* header;
+    std::map<std::string, brls::DetailCell*> cells;
 
-    void addConsole(Console console)
+    void show(const chiharu::NetworkState& state)
     {
-        auto* cell = new brls::DetailCell();
-        consoles.push_back(std::move(console));
-        Console* data = &consoles.back();
-        cell->setText(data->name + "  " + data->host);
-        cell->setDetailText(stateText(data->state));
-        cell->registerClickAction([this, cell, data](brls::View*) {
-            openActions(cell, data);
-            return true;
-        });
-        list->addView(cell);
-    }
+        if (state.failed)
+            header->setSubtitle("Search failed");
+        else if (!state.network_available)
+            header->setSubtitle("No network");
+        else if (state.consoles.empty())
+            header->setSubtitle("Searching...");
+        else
+            // Not setSubtitle(""): borealis measures an empty label as wide
+            // as the space it is offered, which squeezes the title into an
+            // ellipsis. Hiding it takes it out of the layout.
+            header->getView("brls/header/subtitle")->setVisibility(brls::Visibility::GONE);
 
-    void openActions(brls::DetailCell* cell, Console* console)
-    {
-        std::vector<std::string> actions;
-        switch (console->state)
+        for (const auto& console : state.consoles)
         {
-            case State::Ready:
-                actions = { "Connect", "Delete" };
-                break;
-            case State::Standby:
-                actions = { "Wake up", "Delete" };
-                break;
-            case State::Unregistered:
-                actions = { "Register", "Delete" };
-                break;
+            auto& cell = cells[console.id];
+            if (!cell)
+            {
+                cell = new brls::DetailCell();
+                cell->registerClickAction([](brls::View*) {
+                    notImplemented();
+                    return true;
+                });
+                list->addView(cell);
+            }
+            cell->setText(console.name + "  " + console.host);
+            cell->setDetailText(presenceText(console));
         }
-
-        // Act in the dismiss callback: it runs after the dropdown is gone,
-        // so dialogs, the keyboard and focus changes land on this screen.
-        auto* dropdown = new brls::Dropdown(
-            console->name, actions, [](int) {}, 0,
-            [this, cell, console, actions](int index) {
-                runAction(cell, console, actions[index]);
-            });
-        brls::Application::pushActivity(new brls::Activity(dropdown));
-    }
-
-    void runAction(brls::DetailCell* cell, Console* console, const std::string& action)
-    {
-        if (action == "Connect")
-        {
-            auto* dialog = new brls::Dialog("Streaming is not implemented yet.");
-            dialog->addButton("OK", [] {});
-            dialog->open();
-        }
-        else if (action == "Wake up")
-        {
-            setState(cell, console, State::Ready);
-            brls::Application::notify(console->name + " is awake");
-        }
-        else if (action == "Register")
-        {
-            brls::Application::getImeManager()->openForNumber(
-                [this, cell, console](long) { setState(cell, console, State::Ready); },
-                "PIN shown on the console", "", 8);
-        }
-        else if (action == "Delete")
-        {
-            // The add cell is always first, so focus can go there before
-            // the cell is freed.
-            brls::Application::giveFocus(list->getChildren().front());
-            list->removeView(cell);
-            consoles.remove_if([console](const Console& c) { return &c == console; });
-        }
-    }
-
-    static void setState(brls::DetailCell* cell, Console* console, State state)
-    {
-        console->state = state;
-        cell->setDetailText(stateText(state));
     }
 };
 
 } // namespace
 
-brls::View* createConsolesTab()
+brls::View* createConsolesTab(chiharu::Engine& engine)
 {
-    return new ConsolesTab();
+    return new ConsolesTab(engine);
 }

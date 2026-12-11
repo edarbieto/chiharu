@@ -42,6 +42,14 @@ Known latency sources on Switch, to keep in mind from day one:
 - **libchiaki-core is an upstream submodule and is never patched.** Updating
   it means moving the submodule and adapting to API changes. If something is
   missing, send it upstream or solve it with the core's providers.
+  Pinned at `b5d8125`: from `186d35d` on, `aia_chain_mbedtls.cpp` calls a
+  private method and the Switch build fails. Move forward once upstream
+  fixes it.
+- **Switch dependencies of the core come prebuilt from
+  `chiaki-ng/native-deps`** (pinned release and sha256 in
+  `scripts/fetch-deps.sh`, unpacked into `deps/nx`, gitignored). devkitPro's
+  `switch-curl` is too old (7.69; the core needs 7.86+ with WebSocket). Not
+  installed into `/opt/devkitpro`, so devkitPro's own packages stay intact.
 - **Layers, dependencies only point down:**
 
   ```
@@ -69,8 +77,7 @@ Known latency sources on Switch, to keep in mind from day one:
 
 ## What the core already gives us
 
-chiaki-ng-core (C++ API under `libchiaking/`; not added yet, the prototype
-doesn't need it) already builds for Switch: libnx crypto provider (`LIBCHIAKING_CRYPTO_LIBNX`),
+chiaki-ng-core (C++ API under `libchiaking/`) already builds for Switch: libnx crypto provider (`LIBCHIAKING_CRYPTO_LIBNX`),
 Switch threading, curl HTTP/WebSocket. Platform services are injected through
 `PlatformFactory` (threading, clock, random, network, crypto, http,
 websocket, gateway, secure datagram, diagnostics). Network modules hook in
@@ -92,6 +99,7 @@ Needs devkitPro (`switch-dev`, `deko3d`, `uam`, `switch-glm`) and
 
 ```
 git submodule update --init    # not --recursive: glfw/SDL are desktop-only
+scripts/fetch-deps.sh          # core dependencies into deps/nx
 cmake -B build
 cmake --build build      # -> build/chiharu.nro
 ```
@@ -99,6 +107,21 @@ cmake --build build      # -> build/chiharu.nro
 borealis renders with deko3d by default; `-DUSE_DEKO3D=OFF` switches to
 OpenGL (needs `switch-mesa`, `switch-glfw`). The romfs is
 assembled in the build tree from the borealis assets the library loads.
+
+Gotcha: borealis' toolchain file overwrites `CMAKE_<LANG>_FLAGS`, dropping
+devkitPro's platform flags (`-march`, `-mtp=soft`, `-D__SWITCH__`). The root
+`CMakeLists.txt` puts them back after `project()`; keep that.
+
+## Engine
+
+`engine/engine.hpp` is all the shell sees: plain types, no core headers.
+Today it opens the core (stock curl services + libnx crypto) and searches
+the local network on its own thread. Stores are in memory
+(`engine/memory_stores.hpp`) until persistence lands. Records go to
+`sdmc:/switch/chiharu`.
+
+First hardware run (2026-12-10): finds a PS5 on the LAN; switching tabs
+stops and restarts the search with no hang; heap stays at ~28-29 MiB.
 
 ## Testing on the Switch
 

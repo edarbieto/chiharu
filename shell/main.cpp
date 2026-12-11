@@ -31,8 +31,15 @@ int main()
     brls::Application::createWindow("Chiharu");
     brls::Application::getPlatform()->setThemeVariant(brls::ThemeVariant::DARK);
 
+    auto engine = chiharu::Engine::open("sdmc:/switch/chiharu");
+    if (!engine)
+    {
+        brls::Logger::error("Unable to open the engine ({})", static_cast<int>(engine.error()));
+        return EXIT_FAILURE;
+    }
+
     auto* tabs = new brls::TabFrame();
-    tabs->addTab("Consoles", createConsolesTab);
+    tabs->addTab("Consoles", [&engine] { return createConsolesTab(**engine); });
     tabs->addTab("Settings", createSettingsTab);
 
     auto* frame = new brls::AppletFrame(tabs);

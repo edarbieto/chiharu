@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.13)
+cmake_minimum_required(VERSION 3.25)
 
 # Switch only for now. borealis' toolchain file pulls in devkitPro's
 # Switch.cmake, so it has to run before project().
@@ -13,7 +13,43 @@ include(${BOREALIS_LIBRARY}/cmake/toolchain.cmake)
 
 project(chiharu VERSION 0.1.0 LANGUAGES C CXX)
 
+# borealis' toolchain file sets CMAKE_<LANG>_FLAGS to bare -I paths, which
+# hides devkitPro's cached platform flags (-march, -mtp=soft, -D__SWITCH__,
+# ...). Put them back in front for every target.
+set(CMAKE_C_FLAGS "$CACHE{CMAKE_C_FLAGS} ${CMAKE_C_FLAGS}")
+set(CMAKE_CXX_FLAGS "$CACHE{CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS}")
+
 add_subdirectory(${BOREALIS_LIBRARY})
+# Its headers are not ours to fix: keep them out of our warnings.
+set_target_properties(borealis PROPERTIES SYSTEM TRUE)
+
+# Core dependencies come from scripts/fetch-deps.sh, not from devkitPro's
+# portlibs (its switch-curl is too old). The finds must look outside the
+# devkitPro root for them, as the core's own Switch build does.
+set(NX_DEPS ${CMAKE_CURRENT_SOURCE_DIR}/deps/nx)
+if (NOT EXISTS ${NX_DEPS}/RELEASE)
+    message(FATAL_ERROR "Switch dependencies missing: run scripts/fetch-deps.sh")
+endif ()
+file(GLOB NX_DEPS_PREFIXES LIST_DIRECTORIES true ${NX_DEPS}/*/)
+list(APPEND CMAKE_PREFIX_PATH ${NX_DEPS_PREFIXES})
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE BOTH)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY BOTH)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE BOTH)
+
+set(LIBCHIAKING_CRYPTO_OPENSSL OFF CACHE BOOL "" FORCE)
+set(LIBCHIAKING_CRYPTO_BORINGSSL OFF CACHE BOOL "" FORCE)
+set(LIBCHIAKING_CRYPTO_LIBNX ON CACHE BOOL "" FORCE)
+set(LIBCHIAKING_MINIUPNPC OFF CACHE BOOL "" FORCE)
+set(LIBCHIAKING_SYSTEM_SIMDUTF ON CACHE BOOL "" FORCE)
+add_subdirectory(library/libchiaki-core EXCLUDE_FROM_ALL)
+
+# engine: no UI. Links the core; the shell only sees engine/engine.hpp.
+add_library(chiharu_engine STATIC engine/engine.cpp)
+target_include_directories(chiharu_engine PUBLIC engine)
+set_target_properties(chiharu_engine PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+target_compile_options(chiharu_engine PRIVATE -Wall -Wextra -ffunction-sections -fdata-sections)
+target_link_libraries(chiharu_engine PRIVATE
+    libchiaking_chiaki_ng libchiaking_crypto_libnx libchiaking_curl)
 
 add_executable(chiharu
     shell/main.cpp
@@ -22,9 +58,10 @@ add_executable(chiharu
     # libnx service init/exit hooks that borealis' Switch platform expects.
     ${BOREALIS_LIBRARY}/lib/platforms/switch/switch_wrapper.c
 )
-set_target_properties(chiharu PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
-target_compile_options(chiharu PRIVATE -ffunction-sections -fdata-sections)
-target_link_libraries(chiharu PRIVATE borealis)
+# C++23: engine.hpp uses std::expected.
+set_target_properties(chiharu PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+target_compile_options(chiharu PRIVATE -Wall -Wextra -ffunction-sections -fdata-sections)
+target_link_libraries(chiharu PRIVATE borealis chiharu_engine)
 # switch_wrapper.c redirects stdout to nxlink only when DEBUG is defined.
 target_compile_definitions(chiharu PRIVATE $<$<CONFIG:Debug>:DEBUG>)
 
