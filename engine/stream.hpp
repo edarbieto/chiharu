@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// One play session: receives its media and events. It must outlive the
+// session, so the session is ended and released before this is destroyed.
+
+#pragma once
+
+#include "engine.hpp"
+#include "video_decoder.hpp"
+
+#include <libchiaking/chiaki_ng.hpp>
+
+#include <memory>
+#include <mutex>
+
+namespace chiharu::detail
+{
+
+namespace lc = libchiaking;
+
+class Stream final : public lc::media::MediaSink, public lc::play::SessionEvents
+{
+  public:
+    explicit Stream(Engine::StreamListener listener);
+
+    // Ends the session, if any, and waits for it.
+    ~Stream() override;
+
+    void attach(std::shared_ptr<lc::play::Session> session);
+
+    void on_stream_description(const lc::media::StreamDescription& description) override;
+    lc::media::VideoResult on_video(const lc::media::VideoUnit& unit) override;
+    void on_video_gap() override {}
+    lc::media::AudioResult on_audio(const lc::media::AudioUnit&) override
+    {
+        return {}; // audio comes later
+    }
+    void on_feedback(const lc::controllers::ControllerFeedback&) override {}
+    std::string_view decoder_name() const override
+    {
+        return "nvtegra";
+    }
+
+    void on_state(lc::play::SessionState state) override;
+    void on_ended(const lc::play::Outcome& outcome) override;
+    void on_connect_progress(const lc::play::ConnectProgress& progress) override;
+
+  private:
+    Engine::StreamListener listener;
+    std::mutex mutex;
+    std::shared_ptr<lc::play::Session> session; // set right after start; guarded by mutex
+    VideoDecoder decoder;                        // last: its thread stops first
+};
+
+} // namespace chiharu::detail

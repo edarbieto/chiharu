@@ -15,6 +15,9 @@ void openSignIn(chiharu::Engine& engine, std::function<void()> signedIn);
 
 void showMessage(const std::string& text);
 
+// Pushes the full-screen stream; it ends the stream when it goes away.
+void openStream(chiharu::Engine& engine, const chiharu::ConsoleInfo& console);
+
 // A vertical, scrollable list of cells with the sidebar's padding, the
 // standard look of a settings page.
 inline brls::Box* addScrollingList(brls::ScrollingFrame* frame)

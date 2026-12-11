@@ -2,6 +2,7 @@
 
 #include "engine.hpp"
 #include "stores.hpp"
+#include "stream.hpp"
 
 #include <libchiaking/chiaki_ng.hpp>
 #include <libchiaking/platform/crypto/libnx/provider.hpp>
@@ -157,6 +158,7 @@ struct Engine::Impl
     std::jthread searchThread;
     std::optional<lc::platform::StopSource> taskStop;
     std::jthread taskThread;
+    std::unique_ptr<detail::Stream> stream;
 
     explicit Impl(const std::string& data_dir)
         : services(data_dir, "chiharu", "engine",
@@ -197,6 +199,7 @@ Engine::Engine(std::unique_ptr<Impl> impl)
 
 Engine::~Engine()
 {
+    stopStream();
     impl->stopTask();
     stopSearch();
 }
@@ -336,6 +339,42 @@ void Engine::startPairing(const std::string& console_id, const std::string& pin,
 void Engine::cancelTask()
 {
     impl->stopTask();
+}
+
+void Engine::startStream(const std::string& console_id, StreamListener listener)
+{
+    stopStream();
+
+    auto user    = impl->user();
+    auto id      = lc::consoles::HardwareId::parse(console_id);
+    auto console = id ? impl->core->consoles().find(*id) : nullptr;
+    if (!user || !console)
+    {
+        listener(StreamEvent::not_paired);
+        return;
+    }
+
+    // The core's defaults: 720p, 60 fps, 10 Mbps, H.264.
+    lc::play::Preferences preferences;
+    auto stream  = std::make_unique<detail::Stream>(listener);
+    auto started = impl->core->play().start_on_console(user, console, preferences, *stream, *stream);
+    if (!started)
+    {
+        using Kind = lc::play::StartRefusal::Kind;
+        auto kind  = started.error().kind();
+        std::fprintf(stderr, "stream refused: kind %d\n", static_cast<int>(kind));
+        listener(kind == Kind::not_paired ? StreamEvent::not_paired
+                 : kind == Kind::console_unreachable ? StreamEvent::unreachable
+                                                     : StreamEvent::failed);
+        return;
+    }
+    stream->attach(std::move(*started));
+    impl->stream = std::move(stream);
+}
+
+void Engine::stopStream()
+{
+    impl->stream.reset(); // leaves and waits
 }
 
 } // namespace chiharu

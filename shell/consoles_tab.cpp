@@ -135,7 +135,7 @@ class ConsolesTab : public brls::ScrollingFrame
     {
         if (console.paired)
         {
-            showMessage("Streaming is not implemented yet.");
+            openStream(engine, console);
             return;
         }
         if (!engine.account())

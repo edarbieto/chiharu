@@ -75,6 +75,20 @@ enum class PairError
     failed,
 };
 
+enum class StreamEvent
+{
+    connecting,
+    waking, // the console was in rest mode
+    playing,
+    // The last event of a stream is one of these:
+    left, // by stopStream()
+    finished, // the console ended it normally
+    console_in_use,
+    not_paired,
+    unreachable,
+    failed,
+};
+
 class Engine
 {
   public:
@@ -115,6 +129,14 @@ class Engine
     void startPairing(const std::string& console_id, const std::string& pin, PairDone done);
 
     void cancelTask();
+
+    // Plays on a paired console. Events arrive on the session's thread,
+    // ending with one of the last ones; a refused start reports that alone.
+    // Starting a stream ends the one before.
+    using StreamListener = std::function<void(StreamEvent)>;
+    void startStream(const std::string& console_id, StreamListener listener);
+    // Leaves the console as it is and waits for the session to end.
+    void stopStream();
 
   private:
     struct Impl;

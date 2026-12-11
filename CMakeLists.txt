@@ -44,12 +44,19 @@ set(LIBCHIAKING_SYSTEM_SIMDUTF ON CACHE BOOL "" FORCE)
 add_subdirectory(library/libchiaki-core EXCLUDE_FROM_ALL)
 
 # engine: no UI. Links the core; the shell only sees engine/engine.hpp.
-add_library(chiharu_engine STATIC engine/engine.cpp engine/stores.cpp)
+add_library(chiharu_engine STATIC
+    engine/engine.cpp engine/stores.cpp engine/stream.cpp engine/video_decoder.cpp)
 target_include_directories(chiharu_engine PUBLIC engine)
 set_target_properties(chiharu_engine PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 target_compile_options(chiharu_engine PRIVATE -Wall -Wextra -ffunction-sections -fdata-sections)
+# ffmpeg from deps/nx, built with the nvtegra hwaccel. Named by path:
+# devkitPro's pkg-config only searches the portlibs.
+add_library(ffmpeg INTERFACE)
+target_include_directories(ffmpeg SYSTEM INTERFACE ${NX_DEPS}/ffmpeg/include)
+target_link_libraries(ffmpeg INTERFACE
+    ${NX_DEPS}/ffmpeg/lib/libavcodec.a ${NX_DEPS}/ffmpeg/lib/libavutil.a)
 target_link_libraries(chiharu_engine PRIVATE
-    libchiaking_chiaki_ng libchiaking_crypto_libnx libchiaking_curl)
+    libchiaking_chiaki_ng libchiaking_crypto_libnx libchiaking_curl ffmpeg)
 
 # QR codes for PSN sign-in. Third-party C: built apart, without our warnings.
 add_library(qrcodegen STATIC library/qrcodegen/c/qrcodegen.c)
@@ -60,6 +67,7 @@ add_executable(chiharu
     shell/account.cpp
     shell/consoles_tab.cpp
     shell/settings_tab.cpp
+    shell/stream_view.cpp
     # libnx service init/exit hooks that borealis' Switch platform expects.
     ${BOREALIS_LIBRARY}/lib/platforms/switch/switch_wrapper.c
 )

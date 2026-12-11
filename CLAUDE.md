@@ -136,6 +136,11 @@ stops and restarts the search with no hang; heap stays at ~28-29 MiB.
 QR sign-in and PIN pairing with a PS5 work; account and pairing survive a
 restart. Heap ~30-31 MiB after both.
 
+Decode only, no presentation yet (2026-12-10, PS5, 720p60 10 Mbps H.264):
+steady 60 fps, ~1.8 ms per frame in nvtegra. Two "no frame"
+errors before the first keyframe, none after. Heap ~53 MiB while
+streaming, back to ~30 MiB after leaving.
+
 ## Testing on the Switch
 
 Over the LAN with nxlink: on the Switch open hbmenu and press Y
