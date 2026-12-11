@@ -41,12 +41,13 @@ Stream::Stream(Engine::StreamListener listener)
         }
         if (!live)
             return;
-        // Until presentation lands, a decoded picture counts as shown.
+        // A decoded picture counts as shown: it is drawn at the next
+        // screen refresh at the latest.
         if (error)
             live->video_rejected(frame, error);
         else
             (void)live->video_presented();
-    })
+    }, [this](AVFrame* frame) { presenter.push(frame); })
 {
 }
 

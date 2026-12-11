@@ -7,6 +7,7 @@
 
 #include "engine.hpp"
 #include "video_decoder.hpp"
+#include "video_presenter.hpp"
 
 #include <libchiaking/chiaki_ng.hpp>
 
@@ -27,6 +28,11 @@ class Stream final : public lc::media::MediaSink, public lc::play::SessionEvents
     ~Stream() override;
 
     void attach(std::shared_ptr<lc::play::Session> session);
+
+    bool drawVideo(const VideoTarget& target)
+    {
+        return presenter.draw(target);
+    }
 
     void on_stream_description(const lc::media::StreamDescription& description) override;
     lc::media::VideoResult on_video(const lc::media::VideoUnit& unit) override;
@@ -49,7 +55,8 @@ class Stream final : public lc::media::MediaSink, public lc::play::SessionEvents
     Engine::StreamListener listener;
     std::mutex mutex;
     std::shared_ptr<lc::play::Session> session; // set right after start; guarded by mutex
-    VideoDecoder decoder;                        // last: its thread stops first
+    VideoPresenter presenter; // outlives the decoder, which feeds it
+    VideoDecoder decoder;     // last: its thread stops first
 };
 
 } // namespace chiharu::detail

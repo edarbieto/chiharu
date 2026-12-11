@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// The full-screen stream. For now it shows the session's progress; the
-// picture is drawn here once presentation lands.
+// The full-screen stream: the session's progress until the first picture,
+// then the picture. Input is not sent yet.
 
 #include "tabs.hpp"
+
+#ifdef BOREALIS_USE_DEKO3D
+#include <borealis/platforms/switch/switch_video.hpp>
+#endif
 
 namespace
 {
@@ -33,7 +37,6 @@ class StreamView : public brls::Box
     {
         setFocusable(true);
         setHideHighlight(true);
-        setBackgroundColor(nvgRGB(0, 0, 0));
         setAlignItems(brls::AlignItems::CENTER);
         setJustifyContent(brls::JustifyContent::CENTER);
 
@@ -60,9 +63,41 @@ class StreamView : public brls::Box
         engine.stopStream();
     }
 
+    // The picture goes into the framebuffer before the UI renderer draws
+    // anything (it only submits at the end of the frame), so whatever this
+    // view and others draw lands on top. No background here: it would
+    // cover the picture.
+    void draw(NVGcontext* vg, float x, float y, float width, float height, brls::Style style,
+        brls::FrameContext* ctx) override
+    {
+#ifdef BOREALIS_USE_DEKO3D
+        auto* video = static_cast<brls::SwitchVideoContext*>(brls::Application::getPlatform()->getVideoContext());
+        if (!slots)
+            slots = std::array<std::uint32_t, 2>{ static_cast<std::uint32_t>(video->allocateImageIndex()),
+                static_cast<std::uint32_t>(video->allocateImageIndex()) };
+        chiharu::VideoTarget target{
+            .device     = video->getDeko3dDevice(),
+            .queue      = video->getQueue(),
+            .width      = brls::Application::windowWidth,
+            .height     = brls::Application::windowHeight,
+            .images     = *slots,
+            .sampler    = 0, // the UI renderer's linear, clamped sampler
+            .writeImage = [video](DkCmdBuf commands, std::uint32_t slot, const DkImageDescriptor& image) {
+                video->getImageDescriptor()->update(dk::CmdBuf{ commands }, slot, image);
+            },
+        };
+        if (engine.drawVideo(target) && status->getVisibility() == brls::Visibility::VISIBLE)
+            status->setVisibility(brls::Visibility::GONE);
+#endif
+        brls::Box::draw(vg, x, y, width, height, style, ctx);
+    }
+
   private:
     chiharu::Engine& engine;
     brls::Label* status;
+    // Image descriptor slots for the picture's two planes. The UI renderer
+    // has no way to give them back, so they are taken once for the app.
+    inline static std::optional<std::array<std::uint32_t, 2>> slots;
     bool leaving = false;
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
 

@@ -5,6 +5,10 @@
 
 #pragma once
 
+#include <deko3d.h>
+
+#include <array>
+#include <cstdint>
 #include <expected>
 #include <functional>
 #include <memory>
@@ -89,6 +93,20 @@ enum class StreamEvent
     failed,
 };
 
+// Where the stream is drawn: the renderer's deko3d objects, lent for one
+// frame. The picture fills the framebuffer.
+struct VideoTarget
+{
+    DkDevice device;
+    DkQueue queue;
+    std::uint32_t width, height; // framebuffer, in pixels
+    // Two slots of the image descriptor set the renderer keeps bound, a way
+    // to write them, and a linear, clamped sampler of its sampler set.
+    std::array<std::uint32_t, 2> images;
+    std::uint32_t sampler;
+    std::function<void(DkCmdBuf, std::uint32_t slot, const DkImageDescriptor&)> writeImage;
+};
+
 class Engine
 {
   public:
@@ -137,6 +155,10 @@ class Engine
     void startStream(const std::string& console_id, StreamListener listener);
     // Leaves the console as it is and waits for the session to end.
     void stopStream();
+
+    // Draws the newest picture into the frame being rendered, before the
+    // UI is drawn over it. Render thread only. False while there is none.
+    bool drawVideo(const VideoTarget& target);
 
   private:
     struct Impl;

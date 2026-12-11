@@ -45,7 +45,8 @@ add_subdirectory(library/libchiaki-core EXCLUDE_FROM_ALL)
 
 # engine: no UI. Links the core; the shell only sees engine/engine.hpp.
 add_library(chiharu_engine STATIC
-    engine/engine.cpp engine/stores.cpp engine/stream.cpp engine/video_decoder.cpp)
+    engine/engine.cpp engine/stores.cpp engine/stream.cpp
+    engine/video_decoder.cpp engine/video_presenter.cpp)
 target_include_directories(chiharu_engine PUBLIC engine)
 set_target_properties(chiharu_engine PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 target_compile_options(chiharu_engine PRIVATE -Wall -Wextra -ffunction-sections -fdata-sections)
@@ -56,7 +57,7 @@ target_include_directories(ffmpeg SYSTEM INTERFACE ${NX_DEPS}/ffmpeg/include)
 target_link_libraries(ffmpeg INTERFACE
     ${NX_DEPS}/ffmpeg/lib/libavcodec.a ${NX_DEPS}/ffmpeg/lib/libavutil.a)
 target_link_libraries(chiharu_engine PRIVATE
-    libchiaking_chiaki_ng libchiaking_crypto_libnx libchiaking_curl ffmpeg)
+    libchiaking_chiaki_ng libchiaking_crypto_libnx libchiaking_curl ffmpeg deko3d)
 
 # QR codes for PSN sign-in. Third-party C: built apart, without our warnings.
 add_library(qrcodegen STATIC library/qrcodegen/c/qrcodegen.c)
@@ -88,7 +89,22 @@ if (USE_DEKO3D)
     gen_dksh(${ROMFS_DIR}/shaders)
 endif ()
 
-add_custom_target(chiharu.nro ALL DEPENDS chiharu
+# The engine's video shaders, compiled into the romfs.
+find_program(UAM_EXE uam HINTS ${DEVKITPRO}/tools/bin REQUIRED)
+set(VIDEO_SHADERS)
+foreach (shader video_vsh:vert video_fsh:frag)
+    string(REPLACE ":" ";" parts ${shader})
+    list(GET parts 0 name)
+    list(GET parts 1 stage)
+    set(output ${ROMFS_DIR}/shaders/${name}.dksh)
+    add_custom_command(OUTPUT ${output}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${ROMFS_DIR}/shaders
+        COMMAND ${UAM_EXE} -s ${stage} -o ${output} ${CMAKE_CURRENT_SOURCE_DIR}/engine/shaders/${name}.glsl
+        DEPENDS engine/shaders/${name}.glsl)
+    list(APPEND VIDEO_SHADERS ${output})
+endforeach ()
+
+add_custom_target(chiharu.nro ALL DEPENDS chiharu ${VIDEO_SHADERS}
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${BOREALIS_RES}/i18n ${ROMFS_DIR}/i18n
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${BOREALIS_RES}/img/sys ${ROMFS_DIR}/img/sys
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${BOREALIS_RES}/material ${ROMFS_DIR}/material

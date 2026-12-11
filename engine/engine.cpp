@@ -377,4 +377,9 @@ void Engine::stopStream()
     impl->stream.reset(); // leaves and waits
 }
 
+bool Engine::drawVideo(const VideoTarget& target)
+{
+    return impl->stream && impl->stream->drawVideo(target);
+}
+
 } // namespace chiharu

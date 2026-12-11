@@ -57,6 +57,9 @@ class Codec
         // which would hold a frame back.
         context->flags |= AV_CODEC_FLAG_LOW_DELAY;
         context->thread_count = 1;
+        // The presenter holds up to three pictures (one waiting, two the
+        // GPU may still read); the decoder must not run out meanwhile.
+        context->extra_hw_frames = 3;
         if (avcodec_open2(context, codec, nullptr) < 0)
             return fail("cannot open the decoder");
 
@@ -71,7 +74,8 @@ class Codec
     }
 
     // Returns 0 or an ffmpeg error. pictures counts the frames it yielded.
-    int decode(const std::byte* data, std::size_t size, int& pictures)
+    template <class Picture>
+    int decode(const std::byte* data, std::size_t size, int& pictures, Picture& picture)
     {
         packet->data = reinterpret_cast<std::uint8_t*>(const_cast<std::byte*>(data));
         packet->size = static_cast<int>(size);
@@ -81,7 +85,7 @@ class Codec
         while ((error = avcodec_receive_frame(context, frame)) == 0)
         {
             ++pictures;
-            av_frame_unref(frame); // presenting comes next
+            picture(frame); // takes the reference
         }
         return error == AVERROR(EAGAIN) ? 0 : error;
     }
@@ -110,8 +114,9 @@ class Codec
 
 } // namespace
 
-VideoDecoder::VideoDecoder(Decoded decoded)
+VideoDecoder::VideoDecoder(Decoded decoded, Picture picture)
     : decoded(std::move(decoded))
+    , picture(std::move(picture))
     , thread([this](std::stop_token stop) { run(stop); })
 {
 }
@@ -182,7 +187,7 @@ void VideoDecoder::run(std::stop_token stop)
 
         auto start = Clock::now();
         int out    = 0;
-        int error  = codec.decode(packet.bytes.data(), packet.size, out);
+        int error  = codec.decode(packet.bytes.data(), packet.size, out, picture);
         decoding += Clock::now() - start;
         pictures += out;
         if (error < 0)

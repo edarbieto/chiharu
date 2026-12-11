@@ -17,6 +17,8 @@
 #include <thread>
 #include <vector>
 
+struct AVFrame;
+
 namespace chiharu::detail
 {
 
@@ -27,7 +29,10 @@ class VideoDecoder
     // when it decoded, an ffmpeg error code otherwise.
     using Decoded = std::function<void(std::uint16_t frame, int error)>;
 
-    explicit VideoDecoder(Decoded decoded);
+    // Given each decoded picture on the decoder thread, to take over.
+    using Picture = std::function<void(AVFrame*)>;
+
+    VideoDecoder(Decoded decoded, Picture picture);
     ~VideoDecoder();
 
     VideoDecoder(const VideoDecoder&)            = delete;
@@ -54,6 +59,7 @@ class VideoDecoder
     void run(std::stop_token stop);
 
     Decoded decoded;
+    Picture picture;
     std::mutex mutex;
     std::condition_variable_any ready;
     std::deque<Packet> queue;

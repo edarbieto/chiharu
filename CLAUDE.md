@@ -141,6 +141,18 @@ steady 60 fps, ~1.8 ms per frame in nvtegra. Two "no frame"
 errors before the first keyframe, none after. Heap ~53 MiB while
 streaming, back to ~30 MiB after leaving.
 
+Presentation works (same day): the picture is drawn with deko3d straight
+from the decoder's surfaces, inside borealis' frame, before the UI. Clean
+picture, right colours, 60 fps decode kept. This answers the prototype's
+open question: borealis' deko3d renderer and our video share one device,
+queue and frame.
+
+Gotcha: nvdec surfaces are block linear with blocks 2 GOBs (16 rows) high
+for both planes, whatever the size; deko3d picks taller blocks by
+default, which shows as a picture in squares. The presenter sets the tile
+size explicitly. (Luma is padded to a multiple of 32 rows: that is an
+alignment, not the block height.)
+
 ## Testing on the Switch
 
 Over the LAN with nxlink: on the Switch open hbmenu and press Y
@@ -189,6 +201,6 @@ First run (2026-12-10, OpenGL backend, Debug):
 - deko3d backend, same test: ~28-29 MiB of heap, ~0.12 s to the first
   frame, `.nro` 2.5 MB. OpenGL (Mesa) costs ~113 MiB, ~0.16 s and 5.5 MB
   more for the same UI.
-- Pending: renderer coexistence with video.
+- Renderer coexistence with video: works with deko3d (see Engine).
 - System locale `es-419` has no borealis strings (falls back to English):
   our own i18n will cover it.
