@@ -11,6 +11,12 @@ option(USE_DEKO3D "Use deko3d instead of OpenGL" ON)
 include(${BOREALIS_LIBRARY}/cmake/commonOption.cmake)
 include(${BOREALIS_LIBRARY}/cmake/toolchain.cmake)
 
+# Release unless told otherwise: with no build type there would be no
+# optimisation at all. Debug builds log to nxlink (see CLAUDE.md).
+if (NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Debug or Release" FORCE)
+endif ()
+
 project(chiharu VERSION 0.1.0 LANGUAGES C CXX)
 
 # borealis' toolchain file sets CMAKE_<LANG>_FLAGS to bare -I paths, which
@@ -116,7 +122,7 @@ foreach (shader video_vsh:vert video_fsh:frag)
     list(APPEND VIDEO_SHADERS ${output})
 endforeach ()
 
-add_custom_target(chiharu.nro ALL DEPENDS chiharu ${VIDEO_SHADERS}
+add_custom_target(chiharu.nro ALL DEPENDS chiharu ${VIDEO_SHADERS} assets/icon.jpg
     # Strings: borealis' own English hints, then ours (with hints for the
     # other languages). The Switch reports Latin American Spanish as
     # es-419 and Spain's as es, Canadian French as fr-CA and France's as
@@ -129,8 +135,9 @@ add_custom_target(chiharu.nro ALL DEPENDS chiharu ${VIDEO_SHADERS}
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/i18n/fr ${ROMFS_DIR}/i18n/fr-CA
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${BOREALIS_RES}/img/sys ${ROMFS_DIR}/img/sys
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${BOREALIS_RES}/material ${ROMFS_DIR}/material
-    COMMAND ${NX_NACPTOOL_EXE} --create Chiharu chiharu ${PROJECT_VERSION} chiharu.nacp
-    COMMAND ${NX_ELF2NRO_EXE} chiharu.elf chiharu.nro --nacp=chiharu.nacp --romfsdir=${ROMFS_DIR}
+    COMMAND ${NX_NACPTOOL_EXE} --create Chiharu edarbieto ${PROJECT_VERSION} chiharu.nacp
+    COMMAND ${NX_ELF2NRO_EXE} chiharu.elf chiharu.nro --nacp=chiharu.nacp --icon=${CMAKE_CURRENT_SOURCE_DIR}/assets/icon.jpg
+        --romfsdir=${ROMFS_DIR}
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
     VERBATIM
 )

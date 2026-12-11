@@ -61,6 +61,25 @@ brls::BooleanCell* toggle(chiharu::Engine& engine, const std::string& title, boo
     return cell;
 }
 
+// A page of text (help, licences): borealis' text dialog centres it with
+// wide margins, so a dozen lines overflow it. Smaller, left-aligned and
+// with narrower margins they fit, in German too.
+void showText(const std::string& text)
+{
+    auto* label = new brls::Label();
+    label->setText(text);
+    label->setFontSize(18);
+    label->setSingleLine(false);
+
+    auto* box = new brls::Box();
+    box->setPadding(40, 50, 40, 50);
+    box->addView(label);
+
+    auto* dialog = new brls::Dialog(box);
+    dialog->addButton(tr("app/ok"), [] {});
+    dialog->open();
+}
+
 // A row that shows a value, or opens a longer text when there is one.
 brls::DetailCell* textCell(const std::string& title, const std::string& detail, const std::string& text)
 {
@@ -70,7 +89,7 @@ brls::DetailCell* textCell(const std::string& title, const std::string& detail, 
         cell->setDetailText(detail);
     if (!text.empty())
         cell->registerClickAction([text](brls::View*) {
-            showMessage(text);
+            showText(text);
             return true;
         });
     return cell;

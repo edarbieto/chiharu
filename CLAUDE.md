@@ -163,6 +163,13 @@ Known latency sources on Switch, to keep in mind from day one:
 - **Settings explain playing away** (what to turn on on the console,
   what to expect) and **show the version and licences**. FFmpeg comes
   built GPLv3-or-later (native-deps' configure), which the AGPLv3 allows.
+- **Release is the default build type** (none would mean no
+  optimisation); Debug is asked for explicitly and logs to nxlink. The
+  `.nro` carries a plain icon (千春 on dark grey, `assets/icon.jpg`) and
+  `edarbieto` as author. Long texts (help, licences) use their own
+  dialog: borealis' text dialog overflowed with them.
+- **Hosted at github.com/edarbieto/chiharu, public** (the AGPLv3 asks for
+  the source of what is distributed).
 - **No UI sounds.** The borealis fork turned them off ("temporarily",
   2023) after crashes, and they would share audren with the stream;
   turning them on means patching borealis. Decided to leave them off.
