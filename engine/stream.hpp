@@ -14,8 +14,12 @@
 
 #include <libchiaking/chiaki_ng.hpp>
 
+#include <atomic>
+#include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <thread>
 
 namespace chiharu::detail
 {
@@ -54,6 +58,22 @@ class Stream final : public lc::media::MediaSink, public lc::play::SessionEvents
 
     void attach(std::shared_ptr<lc::play::Session> session);
 
+    // Whether the stream got as far as playing.
+    bool played() const
+    {
+        return reachedPlaying;
+    }
+
+    using Started = lc::Expected<std::shared_ptr<lc::play::Session>, lc::play::StartRefusal>;
+    using Start   = std::function<Started(const lc::platform::StopToken&)>;
+    // Runs a start that may block (an internet one looks the console up on
+    // PSN first) on a thread of its own, and attaches what it starts.
+    // end() cancels it.
+    void startLater(Start start);
+
+    // The event a refused start ends with.
+    static StreamEvent refused(const lc::play::StartRefusal& refusal);
+
     bool drawVideo(const VideoTarget& target)
     {
         return presenter.draw(target);
@@ -83,11 +103,14 @@ class Stream final : public lc::media::MediaSink, public lc::play::SessionEvents
     Engine::StreamListener listener;
     std::mutex mutex;
     std::shared_ptr<lc::play::Session> session; // set right after start; guarded by mutex
+    std::atomic<bool> reachedPlaying = false;
     Stats statistics; // fed by the presenter and decoder: outlives both
     VideoPresenter presenter; // outlives the decoder, which feeds it
     VideoDecoder decoder;
     Audio audio;
-    Input input; // last: its thread stops first
+    Input input;
+    std::optional<lc::platform::StopSource> startStop;
+    std::jthread starter; // last: joined first, by end()
 };
 
 } // namespace chiharu::detail

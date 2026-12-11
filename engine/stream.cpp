@@ -67,6 +67,14 @@ Stream::Stream(Engine::StreamListener listener, const Settings& settings)
 
 void Stream::end(bool rest)
 {
+    input.pause(true); // the controller is the UI's again from now
+    // A start still running would attach a session after this; it goes
+    // first.
+    if (starter.joinable())
+    {
+        startStop->request_stop();
+        starter.join();
+    }
     std::shared_ptr<lc::play::Session> live;
     {
         std::scoped_lock lock(mutex);
@@ -83,6 +91,38 @@ void Stream::attach(std::shared_ptr<lc::play::Session> started)
 {
     std::scoped_lock lock(mutex);
     session = std::move(started);
+}
+
+void Stream::startLater(Start start)
+{
+    startStop.emplace();
+    starter = std::jthread([this, start = std::move(start), stop = startStop->token()] {
+        auto started = start(stop);
+        if (started)
+            attach(std::move(*started));
+        else if (!stop.stop_requested())
+            listener(refused(started.error()));
+    });
+}
+
+StreamEvent Stream::refused(const lc::play::StartRefusal& refusal)
+{
+    using Kind = lc::play::StartRefusal::Kind;
+    std::fprintf(stderr, "stream refused: kind %d\n", static_cast<int>(refusal.kind()));
+    switch (refusal.kind())
+    {
+        case Kind::not_paired:
+            return StreamEvent::not_paired;
+        case Kind::console_unreachable:
+            return StreamEvent::unreachable;
+        case Kind::needs_psn_sign_in:
+        case Kind::sign_in_expired:
+            return StreamEvent::sign_in_needed;
+        case Kind::remote_play_disabled:
+            return StreamEvent::remote_play_disabled;
+        default:
+            return StreamEvent::failed;
+    }
 }
 
 void Stream::on_stream_description(const lc::media::StreamDescription& description)
@@ -123,12 +163,33 @@ lc::media::VideoResult Stream::on_video(const lc::media::VideoUnit& unit)
 void Stream::on_state(lc::play::SessionState state)
 {
     if (state == lc::play::SessionState::playing)
+    {
+        reachedPlaying = true;
         listener(StreamEvent::playing);
+    }
 }
 
 void Stream::on_connect_progress(const lc::play::ConnectProgress& progress)
 {
-    listener(progress.step == lc::play::ConnectStep::waking_console ? StreamEvent::waking : StreamEvent::connecting);
+    using Step = lc::play::ConnectStep;
+    switch (progress.step)
+    {
+        case Step::waking_console:
+            listener(StreamEvent::waking);
+            break;
+        case Step::reaching_console:
+        case Step::opening_stream_route:
+            listener(StreamEvent::reaching);
+            break;
+        case Step::requesting_session:
+        case Step::opening_control:
+        case Step::measuring_connection:
+        case Step::starting_stream:
+            listener(StreamEvent::starting);
+            break;
+        default:
+            listener(StreamEvent::connecting);
+    }
 }
 
 void Stream::on_ended(const lc::play::Outcome& outcome)

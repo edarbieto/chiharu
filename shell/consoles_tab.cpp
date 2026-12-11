@@ -2,6 +2,7 @@
 
 #include "tabs.hpp"
 
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <cstdio>
@@ -10,25 +11,46 @@
 namespace
 {
 
-std::string presenceText(const chiharu::ConsoleInfo& console)
+// "PS5 · Ready · 4 ms", "PS5 · Away, through PSN".
+std::string detailText(const chiharu::ConsoleInfo& console)
 {
-    std::string text;
+    std::string text = console.generation == chiharu::Generation::ps5 ? "PS5 · " : "PS4 · ";
+    if (chiharu::overInternet(console))
+        return text + "Away, through PSN";
     switch (console.presence)
     {
         case chiharu::Presence::ready:
-            text = "Ready";
+            text += "Ready";
             break;
         case chiharu::Presence::standby:
-            text = "Standby";
+            text += "Standby";
             break;
         case chiharu::Presence::not_nearby:
-            text = "Not nearby";
+            text += "Not nearby";
             break;
         case chiharu::Presence::unknown:
-            text = "Unknown";
+            text += "Unknown";
             break;
     }
-    return console.paired ? text : text + ", not registered";
+    if (!console.paired)
+        text += ", not registered";
+    if (console.ping_ms)
+        text += " · " + std::to_string(std::max(1, static_cast<int>(*console.ping_ms + 0.5f))) + " ms";
+    return text;
+}
+
+std::string addressErrorText(chiharu::AddressError error)
+{
+    switch (error)
+    {
+        case chiharu::AddressError::invalid:
+            return "That is not an IPv4 address, such as 192.168.1.20.";
+        case chiharu::AddressError::too_many:
+            return "There are too many addresses. Remove one first.";
+        case chiharu::AddressError::not_saved:
+            break;
+    }
+    return "The address could not be saved to the SD card.";
 }
 
 std::string pairErrorText(chiharu::PairError error)
@@ -85,9 +107,19 @@ class ConsolesTab : public brls::ScrollingFrame
     {
         list   = addScrollingList(this);
         header = new brls::Header();
-        header->setTitle("On this network");
+        header->setTitle("Consoles");
         header->setSubtitle("Searching...");
         list->addView(header);
+
+        // For a console the search doesn't find: on another subnet, say.
+        // Rows go above it.
+        addCell = new brls::DetailCell();
+        addCell->setText("Add a console by address");
+        addCell->registerClickAction([this](brls::View*) {
+            askAddress();
+            return true;
+        });
+        list->addView(addCell);
         search();
 
         // Asks the network again at once, for a console just turned on.
@@ -125,8 +157,37 @@ class ConsolesTab : public brls::ScrollingFrame
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
     brls::Box* list;
     brls::Header* header;
-    std::map<std::string, brls::DetailCell*> cells;
+    brls::DetailCell* addCell;
+    std::map<std::string, brls::DetailCell*> cells; // by console id
     std::map<std::string, chiharu::ConsoleInfo> consoles;
+    std::map<std::string, brls::DetailCell*> silentCells; // by address
+
+    brls::DetailCell* newCell()
+    {
+        auto* cell = new brls::DetailCell();
+        list->addView(cell, list->getChildren().size() - 1); // above addCell
+        return cell;
+    }
+
+    // Rows are hidden, not removed (see Refresh); a hidden row hands the
+    // focus on first.
+    void hide(brls::DetailCell* cell)
+    {
+        if (cell->getVisibility() == brls::Visibility::GONE)
+            return;
+        if (brls::Application::getCurrentFocus() == cell)
+            brls::Application::giveFocus(addCell);
+        cell->setVisibility(brls::Visibility::GONE);
+    }
+
+    void allowRemoving(brls::DetailCell* cell, const std::string& address)
+    {
+        cell->registerAction("Remove address", brls::BUTTON_X, [this, address](brls::View*) {
+            if (!engine.removeAddress(address))
+                showMessage("The address could not be removed from the SD card.");
+            return true;
+        });
+    }
 
     void update(const chiharu::ConsoleInfo& console)
     {
@@ -134,19 +195,66 @@ class ConsolesTab : public brls::ScrollingFrame
         auto& cell           = cells[console.id];
         if (!cell)
         {
-            cell = new brls::DetailCell();
+            cell = newCell();
             cell->registerClickAction([this, id = console.id](brls::View*) {
                 open(consoles.at(id));
                 return true;
             });
-            list->addView(cell);
         }
-        cell->setText(console.name + "  " + console.host);
-        cell->setDetailText(presenceText(console));
+        cell->setVisibility(brls::Visibility::VISIBLE);
+        cell->setText(chiharu::overInternet(console) || console.host.empty() ? console.name
+                                                                               : console.name + "  " + console.host);
+        cell->setDetailText(detailText(console));
+        if (console.added_by_hand)
+            allowRemoving(cell, console.host);
+        else
+            cell->setActionAvailable(brls::BUTTON_X, false);
+    }
+
+    void updateSilent(const std::vector<std::string>& addresses)
+    {
+        for (auto& [address, cell] : silentCells)
+            if (!std::ranges::contains(addresses, address))
+                hide(cell);
+        for (const auto& address : addresses)
+        {
+            auto& cell = silentCells[address];
+            if (!cell)
+            {
+                cell = newCell();
+                cell->setText(address);
+                cell->setDetailText("No answer");
+                cell->registerClickAction([](brls::View*) {
+                    showMessage("No console answers at this address. Check that it is on, or in rest mode with "
+                                "\"Stay connected to the internet\" on.");
+                    return true;
+                });
+                allowRemoving(cell, address);
+            }
+            cell->setVisibility(brls::Visibility::VISIBLE);
+        }
+    }
+
+    void askAddress()
+    {
+        brls::Application::getImeManager()->openForText(
+            [this](std::string address) {
+                if (address.empty())
+                    return;
+                if (auto added = engine.addAddress(address); !added)
+                    showMessage(addressErrorText(added.error()));
+            },
+            "Console address", "Its IPv4 address, such as 192.168.1.20. Shown on the console in Settings > Network.",
+            15);
     }
 
     void open(const chiharu::ConsoleInfo& console)
     {
+        if (chiharu::overInternet(console) && !engine.account())
+        {
+            showMessage("Playing away from home goes through PSN: sign in first, in Settings > Account.");
+            return;
+        }
         if (console.paired)
         {
             openStream(engine, console);
@@ -178,7 +286,7 @@ class ConsolesTab : public brls::ScrollingFrame
             header->setSubtitle("Search failed");
         else if (!state.network_available)
             header->setSubtitle("No network");
-        else if (state.consoles.empty())
+        else if (std::ranges::none_of(state.consoles, [](const auto& c) { return !chiharu::overInternet(c); }))
             header->setSubtitle("Searching...");
         else
             // Not setSubtitle(""): borealis measures an empty label as wide
@@ -188,6 +296,9 @@ class ConsolesTab : public brls::ScrollingFrame
 
         for (const auto& console : state.consoles)
             update(console);
+        // A console seen on one search and not the next (the list is
+        // rebuilt on a refresh or an address change) keeps its row.
+        updateSilent(state.silent_addresses);
     }
 };
 

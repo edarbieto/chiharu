@@ -109,6 +109,30 @@ Known latency sources on Switch, to keep in mind from day one:
 - **Stream stats** (in-stream menu, saved): resolution, decoded/shown/UI
   fps, Mbps, round trip, frames dropped here, and where a frame's time
   goes. Off by default; it was on while latency was measured.
+- **Playing away from home goes through PSN, chosen on its own:** a
+  paired console that doesn't answer the search here is listed as
+  "Away, through PSN" (after 2 s, so the consoles at home answer first)
+  and is played over the internet; one that answers is played locally.
+  No route setting to get wrong. Connecting through PSN takes 30-45 s
+  (most of it waiting for the console through PSN), so each step is shown.
+  Leaving a stream that is still connecting doesn't wait for it: it ends
+  on a thread of its own.
+- **Away from home has its own resolution and bitrate** (720p, 5 Mbps by
+  default; frame rate and codec are shared). The console uploads through
+  the home connection and doesn't adapt its bitrate: 1080p at 15 Mbps
+  over mobile data piled up ~3 s of delay within seconds.
+- **Consoles can be added by IPv4 address**, for one a broadcast doesn't
+  reach (another subnet, say). Saved in the `chiharu/addresses` record and
+  probed one by one by the core's search. Only the address: the console
+  tells its name when it answers. Addresses nothing answers at are listed
+  as "No answer"; X removes an address.
+- **The list shows PS4 or PS5 and the round trip to each console
+  nearby**, refreshed every 5 s, not while streaming. A search reply
+  tells only PS4 or PS5, so a Pro can't be told apart. The round trip is
+  a TCP connection to the Remote Play port, answered by the console's
+  network stack (open or, in rest mode, refused): ~4 ms at home. Timing a
+  search reply instead gave 100-200 ms, the console's search service
+  being slow to answer. Consoles away have no address to time.
 - **Y refreshes the console list** by restarting the search. Rows stay:
   borealis doesn't move the focus off a removed view.
 - **Settings are real and few:** resolution (360p-1080p), frame rate,
@@ -235,6 +259,13 @@ pacing: H.264 decodes in ~4.7 ms, H.265 in ~3.6 ms. Wi-Fi spikes (a
 159 ms round trip seen) still cut audio and drop frames; no short queue
 covers those.
 
+Internet (same day, PS5 at home, Switch on a phone's mobile data,
+720p at 5 Mbps): connected in 32 s; round trip 40-60 ms and steady; 54-60
+fps shown, with brief drops (4-16 fps) where the mobile network lost
+packets; ~20 ms inside the Switch as at home. At 1080p and 15 Mbps it was
+smooth for 5 s, then ~3 s behind. Through PSN from home, the stream runs
+as locally (round trip 2-5 ms).
+
 Gotcha: an `.nro` runs inside hbmenu's process, so services it leaves
 open stay open after it quits. curl's libnx TLS backend opens csrng (and
 ssl) in `curl_global_init`, which the core runs once, and closes them
@@ -245,7 +276,12 @@ it closes. Checked: 6 sessions free before each of three runs with a
 stream in between. Older leaks only go by restarting hbmenu.
 
 Debug builds show the core's own log (svcOutputDebugString, wrapped at
-link time).
+link time). Started from hbmenu without nxlink (a test away from home),
+a Debug build writes its log to `sdmc:/switch/chiharu/log.txt` instead,
+and the next run through nxlink prints it first. The standard streams'
+devices are replaced for that: freopen on both fails for the second, as
+the Switch's file system lets only one handle write a file. Debug builds
+also log the stream stats every 5 s with the overlay off.
 
 Gotcha: audren takes one of `num_voices` per voice channel; a stereo
 voice with `num_voices = 1` queues buffers that never play, with no
@@ -260,7 +296,9 @@ alignment, not the block height.)
 
 ## Pending
 
-Nothing open.
+- Make the stream stats say more, and plainly: what each figure means,
+  and a stream that nearly stops (frames not arriving, a growing delay
+  in the network) must show as such, not as the last good numbers.
 
 ## Testing on the Switch
 

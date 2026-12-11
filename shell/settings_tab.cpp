@@ -86,6 +86,15 @@ brls::View* createSettingsTab(chiharu::Engine& engine)
     list->addView(selector<bool>(engine, "Codec", { { "H.264", false }, { "H.265", true } }, &Settings::hevc));
     list->addView(toggle(engine, "Frame pacing", &Settings::frame_pacing));
 
+    // Through PSN the network, not the Switch, sets the limits.
+    list->addView(header("Away from home"));
+    list->addView(selector<std::uint32_t>(engine, "Resolution",
+        { { "360p", 360 }, { "540p", 540 }, { "720p", 720 }, { "1080p", 1080 } }, &Settings::away_height));
+    list->addView(selector<std::uint32_t>(engine, "Bitrate",
+        { { "2 Mbps", 2000 }, { "3 Mbps", 3000 }, { "5 Mbps", 5000 }, { "8 Mbps", 8000 }, { "10 Mbps", 10000 },
+            { "15 Mbps", 15000 } },
+        &Settings::away_bitrate_kbps));
+
     list->addView(header("Controls"));
     list->addView(toggle(engine, "Swap A/B and X/Y", &Settings::swap_buttons));
     list->addView(selector<std::uint32_t>(engine, "Vibration",

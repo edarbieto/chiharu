@@ -19,6 +19,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace chiharu::detail
@@ -86,6 +87,10 @@ class SavedUsers final : public lc::users::CredentialStore
 // exists but can't be read.
 std::optional<Settings> readSettings(lc::platform::RecordStore& records);
 bool writeSettings(lc::platform::RecordStore& records, const Settings& settings);
+
+// Console addresses added by hand, in their own record; same convention.
+std::optional<std::vector<std::string>> readAddresses(lc::platform::RecordStore& records);
+bool writeAddresses(lc::platform::RecordStore& records, const std::vector<std::string>& addresses);
 
 // Datacenter measurements are a cache the core can rebuild: memory only.
 class MemoryDatacenterStore final : public lc::play::DatacenterStore

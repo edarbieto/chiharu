@@ -22,6 +22,12 @@ std::string endText(chiharu::StreamEvent event)
             return "This console is not paired with the signed-in account.";
         case chiharu::StreamEvent::unreachable:
             return "Could not reach the console.";
+        case chiharu::StreamEvent::busy:
+            return "The last connection is still closing. Try again in a moment.";
+        case chiharu::StreamEvent::sign_in_needed:
+            return "Playing away from home needs a PSN sign-in: Settings > Account.";
+        case chiharu::StreamEvent::remote_play_disabled:
+            return "Remote Play is off on the console: Settings > System > Remote Play.";
         case chiharu::StreamEvent::failed:
             return "The stream failed.";
         default:
@@ -41,7 +47,8 @@ class StreamView : public brls::Box
         setJustifyContent(brls::JustifyContent::CENTER);
 
         status = new brls::Label();
-        status->setText("Connecting to " + console.name + "...");
+        status->setText(chiharu::overInternet(console) ? "Connecting to " + console.name + " through PSN..."
+                                                        : "Connecting to " + console.name + "...");
         addView(status);
 
         // The controller belongs to the console while streaming: the engine
@@ -93,6 +100,10 @@ class StreamView : public brls::Box
         drawTouchAreas(vg, x, y, width / 1280, height / 720);
         if (engine.settings().show_stats)
             drawStats(vg, x, y);
+#ifdef DEBUG
+        else
+            (void)engine.streamStats(); // the engine logs them every few seconds
+#endif
     }
 
   private:
@@ -171,6 +182,12 @@ class StreamView : public brls::Box
                 return;
             case chiharu::StreamEvent::waking:
                 status->setText("Waking the console...");
+                return;
+            case chiharu::StreamEvent::reaching:
+                status->setText("Reaching the console through PSN. This can take a minute...");
+                return;
+            case chiharu::StreamEvent::starting:
+                status->setText("Starting the stream...");
                 return;
             case chiharu::StreamEvent::playing:
                 status->setText("L + R + L3 + R3 opens the menu.");

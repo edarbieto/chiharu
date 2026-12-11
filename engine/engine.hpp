@@ -28,20 +28,46 @@ enum class Presence
     not_nearby,
 };
 
+// What the console says it is. A Pro answers like the base model.
+enum class Generation
+{
+    ps4,
+    ps5,
+};
+
 struct ConsoleInfo
 {
     std::string id; // hardware id: stable across renames and address changes
     std::string name;
-    std::string host;
+    std::string host; // the last address it answered from
+    Generation generation;
+    // not_nearby: paired, but not answering on this network.
     Presence presence;
     bool paired;
+    bool added_by_hand = false; // its address is one of Engine::addresses()
+    std::optional<float> ping_ms; // round trip to its address, while nearby
 };
+
+// A paired console that doesn't answer at home is played through PSN.
+inline bool overInternet(const ConsoleInfo& console)
+{
+    return console.paired && console.presence == Presence::not_nearby;
+}
 
 struct NetworkState
 {
-    std::vector<ConsoleInfo> consoles;
+    std::vector<ConsoleInfo> consoles; // nearby first, then paired ones away
+    // Addresses added by hand that no console answers from.
+    std::vector<std::string> silent_addresses;
     bool network_available;
     bool failed; // the search stopped on an error, not on request
+};
+
+enum class AddressError
+{
+    invalid, // not an IPv4 address a console can have
+    too_many,
+    not_saved,
 };
 
 enum class SignInStep
@@ -84,6 +110,8 @@ enum class StreamEvent
 {
     connecting,
     waking, // the console was in rest mode
+    reaching, // opening a path to the console through PSN: the slow part
+    starting, // the console is starting the stream
     playing,
     menu_requested, // L, R, L3 and R3 pressed together: show the stream menu
     // The last event of a stream is one of these:
@@ -92,6 +120,9 @@ enum class StreamEvent
     console_in_use,
     not_paired,
     unreachable,
+    busy, // the last stream, left while connecting, is still closing
+    sign_in_needed, // over the internet: the PSN sign-in is missing or expired
+    remote_play_disabled, // PSN lists the console with Remote Play off
     failed,
 };
 
@@ -129,6 +160,11 @@ struct Settings
     std::uint32_t height       = 720; // 360, 540, 720 or 1080
     std::uint32_t fps          = 60; // 30 or 60
     std::uint32_t bitrate_kbps = 0; // 0: picked for the resolution
+    // Over the internet, through PSN: the console's upload and the
+    // network's limits rule, and more than fits piles up as seconds of
+    // delay. Frame rate and codec are shared.
+    std::uint32_t away_height       = 720;
+    std::uint32_t away_bitrate_kbps = 5000;
     bool hevc                  = false; // H.265 instead of H.264
     bool frame_pacing          = true; // smoother, at up to a frame more delay
     bool swap_buttons          = false; // A/B and X/Y by label, not by position
@@ -171,10 +207,18 @@ class Engine
 
     // Callbacks below run on engine threads, never on the caller's.
 
-    // Searches the local network until stopSearch(), once per change.
+    // Searches the local network until stopSearch(), once per change, and
+    // measures the round trip to each console nearby every few seconds.
     using NetworkListener = std::function<void(const NetworkState&)>;
     void startSearch(NetworkListener listener);
     void stopSearch();
+
+    // Addresses searched one by one besides the broadcast, for a console
+    // a broadcast doesn't reach (another subnet, say). Saved; a change
+    // restarts a running search.
+    std::vector<std::string> addresses() const;
+    std::expected<void, AddressError> addAddress(const std::string& address);
+    bool removeAddress(const std::string& address);
 
     Settings settings() const;
     // False if it couldn't be written; it still applies until the app
@@ -198,9 +242,10 @@ class Engine
 
     void cancelTask();
 
-    // Plays on a paired console. Events arrive on the session's thread,
-    // ending with one of the last ones; a refused start reports that alone.
-    // Starting a stream ends the one before.
+    // Plays on a paired console: on this network when it answers here,
+    // through PSN when not (see overInternet). Events arrive on an engine
+    // thread, ending with one of the last ones; a refused start reports
+    // that alone. Starting a stream ends the one before.
     using StreamListener = std::function<void(StreamEvent)>;
     void startStream(const std::string& console_id, StreamListener listener);
     // Ends the stream and waits for the session to end. rest asks the
@@ -227,6 +272,8 @@ class Engine
     bool drawVideo(const VideoTarget& target);
 
   private:
+    void restartSearch();
+
     struct Impl;
     explicit Engine(std::unique_ptr<Impl> impl);
     std::unique_ptr<Impl> impl;

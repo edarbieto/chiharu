@@ -10,14 +10,26 @@
 #include <libchiaking/platform/runtime/random_provider.hpp>
 
 #include <curl/curl.h>
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <cerrno>
 #include <switch.h>
 
+#include <algorithm>
 #include <array>
+#include <atomic>
+#include <map>
+#include <mutex>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <optional>
 #include <thread>
+#include <utility>
 
 namespace chiharu
 {
@@ -47,32 +59,153 @@ ConsoleInfo toInfo(const lc::consoles::Console& console)
 {
     auto address = console.last_address();
     return ConsoleInfo{
-        .id       = console.hardware_id().text(),
-        .name     = console.name(),
-        .host     = address ? address->text() : std::string{},
-        .presence = toPresence(console.presence()),
-        .paired   = console.is_paired(),
+        .id         = console.hardware_id().text(),
+        .name       = console.name(),
+        .host       = address ? address->text() : std::string{},
+        .generation = console.generation() == lc::consoles::Generation::ps5 ? Generation::ps5 : Generation::ps4,
+        .presence   = toPresence(console.presence()),
+        .paired     = console.is_paired(),
+        .added_by_hand = false,
+        .ping_ms       = std::nullopt,
     };
 }
 
-class Watcher final : public lc::consoles::NetworkWatcher
+// The network round trip to a console: the time its network stack takes
+// to answer a TCP connection to its Remote Play port, open (SYN-ACK) or,
+// in rest mode, closed (reset). Nothing is sent over the connection. A
+// search reply is no measure: the console's search service takes 100-200
+// ms to answer one, where a stream measures 2 ms on the same network.
+std::optional<float> roundTrip(const std::string& host, Generation generation)
+{
+    using namespace std::chrono_literals;
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_port   = htons(generation == Generation::ps5 ? 9295 : 997);
+    if (inet_pton(AF_INET, host.c_str(), &address.sin_addr) != 1)
+        return std::nullopt;
+    int handle = socket(AF_INET, SOCK_STREAM, 0);
+    if (handle < 0)
+        return std::nullopt;
+    fcntl(handle, F_SETFL, fcntl(handle, F_GETFL, 0) | O_NONBLOCK);
+
+    auto start = std::chrono::steady_clock::now();
+    std::optional<float> ms;
+    int sent = connect(handle, reinterpret_cast<const sockaddr*>(&address), sizeof address);
+    if (sent == 0 || errno == EINPROGRESS || errno == ECONNREFUSED)
+    {
+        pollfd waiting{ handle, POLLOUT, 0 };
+        if (sent == 0 || errno == ECONNREFUSED || poll(&waiting, 1, 1000) == 1)
+        {
+            int error           = 0;
+            socklen_t errorSize = sizeof error;
+            getsockopt(handle, SOL_SOCKET, SO_ERROR, &error, &errorSize);
+            // Accepted or refused, the console answered; anything else
+            // (unreachable, timed out) is no answer.
+            if (error == 0 || error == ECONNREFUSED)
+                ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
+        }
+    }
+    close(handle);
+    return ms;
+}
+
+// The search's view and the round trips measured meanwhile, merged into
+// one NetworkState for the shell. The search and the pings run on threads
+// of their own; both publish through here.
+class NetworkReport final : public lc::consoles::NetworkWatcher
 {
   public:
-    explicit Watcher(Engine::NetworkListener& listener)
-        : listener(listener)
+    NetworkReport(lc::consoles::KnownConsoles& known, std::vector<std::string> addresses,
+        Engine::NetworkListener listener)
+        : known(known)
+        , addresses(std::move(addresses))
+        , listener(std::move(listener))
     {
     }
 
     void on_view(const lc::consoles::NetworkView& view) override
     {
-        NetworkState state{ {}, view.network_available, false };
-        for (const auto& console : view.nearby)
-            state.consoles.push_back(toInfo(*console));
-        listener(state);
+        std::scoped_lock lock(mutex);
+        nearby    = view.nearby;
+        available = view.network_available;
+        seen      = true;
+        publish();
+    }
+
+    void failed()
+    {
+        std::scoped_lock lock(mutex);
+        listener(NetworkState{ {}, {}, false, true });
+    }
+
+    std::vector<std::shared_ptr<lc::consoles::Console>> nearbyNow()
+    {
+        std::scoped_lock lock(mutex);
+        return nearby;
+    }
+
+    // Long enough that the consoles at home have answered: from now on,
+    // a paired console that hasn't is away.
+    void settled()
+    {
+        std::scoped_lock lock(mutex);
+        awayKnown = true;
+        if (seen)
+            publish();
+    }
+
+    void pinged(const std::string& id, std::optional<float> ms)
+    {
+        std::scoped_lock lock(mutex);
+        if (ms)
+            pings[id] = *ms;
+        else
+            pings.erase(id);
+        if (seen)
+            publish();
     }
 
   private:
-    Engine::NetworkListener& listener;
+    void publish()
+    {
+        NetworkState state{ {}, {}, available, false };
+        auto handAdded = [&](const std::string& host) { return std::ranges::contains(addresses, host); };
+        auto shown     = [&](const std::string& id) {
+            return std::ranges::any_of(state.consoles, [&](const auto& c) { return c.id == id; });
+        };
+        for (const auto& console : nearby)
+        {
+            auto info          = toInfo(*console);
+            info.added_by_hand = handAdded(info.host);
+            if (auto ping = pings.find(info.id); ping != pings.end())
+                info.ping_ms = ping->second;
+            state.consoles.push_back(std::move(info));
+        }
+        // Paired consoles that don't answer here can still be played
+        // through PSN.
+        for (const auto& console : known.everything())
+            if (awayKnown && console->is_paired() && !shown(console->hardware_id().text()))
+            {
+                auto info          = toInfo(*console);
+                info.presence      = Presence::not_nearby;
+                info.added_by_hand = handAdded(info.host);
+                state.consoles.push_back(std::move(info));
+            }
+        for (const auto& address : addresses)
+            if (std::ranges::none_of(state.consoles, [&](const auto& c) { return c.host == address && c.presence != Presence::not_nearby; }))
+                state.silent_addresses.push_back(address);
+        listener(state);
+    }
+
+    lc::consoles::KnownConsoles& known;
+    const std::vector<std::string> addresses;
+    Engine::NetworkListener listener;
+    std::mutex mutex; // also keeps the listener's calls apart
+    std::vector<std::shared_ptr<lc::consoles::Console>> nearby;
+    std::map<std::string, float> pings;
+    bool available = false;
+    bool seen      = false; // a view has come
+    bool awayKnown = false;
 };
 
 // PSN wants a UUID (version 4) per authorisation request.
@@ -147,15 +280,15 @@ PairError toPairError(const lc::consoles::PairingFailure& failure)
 
 // Settings that don't make a valid request (a hand-edited file, say) fall
 // back to the core's default: 720p, 60 fps, 10 Mbps, H.264.
-lc::play::PictureRequest picture(const Settings& settings)
+lc::play::PictureRequest picture(const Settings& settings, bool away)
 {
+    auto height  = away ? settings.away_height : settings.height;
+    auto bitrate = away ? settings.away_bitrate_kbps : settings.bitrate_kbps;
     // As chiaki-ng suggests for each resolution.
-    auto bitrate = settings.bitrate_kbps;
     if (bitrate == 0)
-        bitrate = settings.height <= 360 ? 2000 : settings.height <= 540 ? 6000 : settings.height <= 720 ? 10000 : 15000;
+        bitrate = height <= 360 ? 2000 : height <= 540 ? 6000 : height <= 720 ? 10000 : 15000;
     auto codec = settings.hevc ? lc::media::VideoCodec::h265 : lc::media::VideoCodec::h264;
-    return lc::play::PictureRequest::create(settings.height, settings.fps, bitrate, codec)
-        .value_or(lc::play::PictureRequest{});
+    return lc::play::PictureRequest::create(height, settings.fps, bitrate, codec).value_or(lc::play::PictureRequest{});
 }
 
 } // namespace
@@ -194,10 +327,35 @@ struct Engine::Impl
     std::optional<lc::ChiakiNg> core;
 
     std::optional<lc::platform::StopSource> searchStop;
+    Engine::NetworkListener searchListener; // kept to restart the search
+    std::unique_ptr<NetworkReport> report; // shared by the two threads below
     std::jthread searchThread;
+    std::jthread pingThread;
+    mutable std::mutex addressMutex;
+    std::vector<std::string> addresses; // guarded by addressMutex
     std::optional<lc::platform::StopSource> taskStop;
     std::jthread taskThread;
     std::unique_ptr<detail::Stream> stream;
+    std::atomic<bool> streaming = false; // read by the ping thread
+    // A stream left while still connecting, ending on a thread of its own:
+    // an internet start can take a while to give up, and the UI mustn't
+    // wait. Destroyed on the engine's caller's thread once ended, as its
+    // video presenter shares the renderer's queue.
+    std::unique_ptr<detail::Stream> ending;
+    std::jthread endingThread;
+    std::atomic<bool> ended = false;
+
+    // False while the last stream is still ending.
+    bool collectEnded(bool wait)
+    {
+        if (!endingThread.joinable())
+            return true;
+        if (!wait && !ended)
+            return false;
+        endingThread.join();
+        ending.reset();
+        return true;
+    }
     Settings settings;
 
     explicit Impl(const std::string& data_dir)
@@ -240,6 +398,7 @@ Engine::Engine(std::unique_ptr<Impl> impl)
 Engine::~Engine()
 {
     stopStream();
+    impl->collectEnded(true);
     impl->stopTask();
     stopSearch();
 }
@@ -269,7 +428,8 @@ std::expected<std::unique_ptr<Engine>, Engine::OpenError> Engine::open(const std
     if (!impl->core->users().welcome_back() || !impl->core->consoles().remember_saved())
         return std::unexpected(OpenError::storage);
     // Unreadable settings aren't worth refusing to start over: defaults.
-    impl->settings = detail::readSettings(impl->services.storage()).value_or(Settings{});
+    impl->settings  = detail::readSettings(impl->services.storage()).value_or(Settings{});
+    impl->addresses = detail::readAddresses(impl->services.storage()).value_or(std::vector<std::string>{});
     return std::unique_ptr<Engine>(new Engine(std::move(impl)));
 }
 
@@ -289,12 +449,47 @@ void Engine::startSearch(NetworkListener listener)
     if (impl->searchThread.joinable())
         return;
 
+    auto addresses = this->addresses();
+    std::vector<std::string> cidrs;
+    for (const auto& address : addresses)
+        cidrs.push_back(address + "/32");
+    // Saved addresses were checked when added; a bad file only loses them.
+    auto ranges = lc::consoles::SearchRanges::parse(cidrs, true).value_or(lc::consoles::SearchRanges{});
+
+    impl->searchListener = listener;
+    impl->report = std::make_unique<NetworkReport>(impl->core->consoles(), std::move(addresses), std::move(listener));
     impl->searchStop.emplace();
-    impl->searchThread = std::jthread([this, token = impl->searchStop->token(), listener = std::move(listener)]() mutable {
-        Watcher watcher(listener);
-        auto result = impl->core->consoles().find_on_my_network({}, watcher, token);
-        if (!result)
-            listener(NetworkState{ {}, false, true });
+    impl->searchThread = std::jthread([this, ranges = std::move(ranges), token = impl->searchStop->token()] {
+        if (!impl->core->consoles().find_on_my_network(ranges, *impl->report, token))
+            impl->report->failed();
+    });
+
+    // Each console nearby is timed every few seconds. Not while streaming:
+    // nothing extra on the network then.
+    impl->pingThread = std::jthread([this, token = impl->searchStop->token()] {
+        using namespace std::chrono_literals;
+        constexpr auto interval = 5s;
+        constexpr auto step     = 100ms;
+        auto pause              = 2s; // the consoles at home answer meanwhile
+        bool settled            = false;
+        while (!token.stop_requested())
+        {
+            for (auto waited = 0ms; waited < pause && !token.stop_requested(); waited += step)
+                std::this_thread::sleep_for(step);
+            pause = interval;
+            if (!std::exchange(settled, true))
+                impl->report->settled();
+            if (impl->streaming)
+                continue;
+            for (const auto& console : impl->report->nearbyNow())
+            {
+                if (token.stop_requested() || impl->streaming)
+                    break;
+                auto info = toInfo(*console);
+                if (!info.host.empty())
+                    impl->report->pinged(info.id, roundTrip(info.host, info.generation));
+            }
+        }
     });
 }
 
@@ -304,6 +499,64 @@ void Engine::stopSearch()
         return;
     impl->searchStop->request_stop();
     impl->searchThread.join();
+    impl->pingThread.join();
+    impl->report.reset();
+}
+
+std::vector<std::string> Engine::addresses() const
+{
+    std::scoped_lock lock(impl->addressMutex);
+    return impl->addresses;
+}
+
+std::expected<void, AddressError> Engine::addAddress(const std::string& address)
+{
+    // A /32 the core accepts is an ordinary IPv4 unicast address; the
+    // text it gives back is the address in its plain form.
+    auto subnet = lc::consoles::Subnet::parse(address + "/32");
+    if (!subnet)
+        return std::unexpected(AddressError::invalid);
+    auto plain = lc::platform::to_string(subnet->network());
+    {
+        std::scoped_lock lock(impl->addressMutex);
+        if (std::ranges::contains(impl->addresses, plain))
+            return {};
+        if (impl->addresses.size() >= lc::consoles::SearchRanges::subnet_limit)
+            return std::unexpected(AddressError::too_many);
+        impl->addresses.push_back(plain);
+        if (!detail::writeAddresses(impl->services.storage(), impl->addresses))
+        {
+            impl->addresses.pop_back();
+            return std::unexpected(AddressError::not_saved);
+        }
+    }
+    restartSearch();
+    return {};
+}
+
+bool Engine::removeAddress(const std::string& address)
+{
+    {
+        std::scoped_lock lock(impl->addressMutex);
+        auto before = impl->addresses;
+        std::erase(impl->addresses, address);
+        if (!detail::writeAddresses(impl->services.storage(), impl->addresses))
+        {
+            impl->addresses = std::move(before);
+            return false;
+        }
+    }
+    restartSearch();
+    return true;
+}
+
+void Engine::restartSearch()
+{
+    if (!impl->searchThread.joinable())
+        return;
+    auto listener = impl->searchListener;
+    stopSearch();
+    startSearch(std::move(listener));
 }
 
 std::optional<std::string> Engine::account() const
@@ -397,6 +650,11 @@ void Engine::cancelTask()
 void Engine::startStream(const std::string& console_id, StreamListener listener)
 {
     stopStream();
+    if (!impl->collectEnded(false))
+    {
+        listener(StreamEvent::busy);
+        return;
+    }
 
     auto user    = impl->user();
     auto id      = lc::consoles::HardwareId::parse(console_id);
@@ -406,32 +664,60 @@ void Engine::startStream(const std::string& console_id, StreamListener listener)
         listener(StreamEvent::not_paired);
         return;
     }
+    // The same rule the list shows (overInternet): paired, and not among
+    // the consoles answering here.
+    bool nearby = false;
+    if (impl->report)
+        for (const auto& found : impl->report->nearbyNow())
+            nearby = nearby || found == console;
 
     // Stereo sound: what the Switch puts out, so nothing needs mixing down.
     lc::play::Preferences preferences;
-    preferences.picture = picture(impl->settings);
+    preferences.picture = picture(impl->settings, !nearby);
     preferences.sound   = *lc::play::SoundRequest::create(lc::play::SoundRequest::stereo);
     auto stream         = std::make_unique<detail::Stream>(listener, impl->settings);
-    auto started = impl->core->play().start_on_console(user, console, preferences, *stream, *stream);
-    if (!started)
+    if (nearby)
     {
-        using Kind = lc::play::StartRefusal::Kind;
-        auto kind  = started.error().kind();
-        std::fprintf(stderr, "stream refused: kind %d\n", static_cast<int>(kind));
-        listener(kind == Kind::not_paired ? StreamEvent::not_paired
-                 : kind == Kind::console_unreachable ? StreamEvent::unreachable
-                                                     : StreamEvent::failed);
-        return;
+        auto started = impl->core->play().start_on_console(user, console, preferences, *stream, *stream);
+        if (!started)
+        {
+            listener(detail::Stream::refused(started.error()));
+            return;
+        }
+        stream->attach(std::move(*started));
     }
-    stream->attach(std::move(*started));
-    impl->stream = std::move(stream);
+    else
+    {
+        // Looking the console up on PSN takes a while: not on the caller's
+        // thread.
+        stream->startLater([this, user, console, preferences, &sink = *stream](const lc::platform::StopToken& stop) {
+            return impl->core->play().start_over_internet(user, console, preferences, sink, sink, stop);
+        });
+    }
+    impl->stream    = std::move(stream);
+    impl->streaming = true;
 }
 
 void Engine::stopStream(bool rest)
 {
-    if (impl->stream)
+    impl->streaming = false;
+    if (!impl->stream)
+        return;
+    // A stream that played ends quickly: here, as always. One still
+    // connecting may not.
+    if (impl->stream->played())
+    {
         impl->stream->end(rest);
-    impl->stream.reset();
+        impl->stream.reset();
+        return;
+    }
+    impl->collectEnded(true); // an earlier one, rarely still ending
+    impl->ending = std::move(impl->stream);
+    impl->ended  = false;
+    impl->endingThread = std::jthread([this, rest] {
+        impl->ending->end(rest);
+        impl->ended = true;
+    });
 }
 
 void Engine::pressPs(bool held)

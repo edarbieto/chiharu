@@ -41,6 +41,12 @@ const lc::platform::RecordName& settingsRecord()
     return name;
 }
 
+const lc::platform::RecordName& addressesRecord()
+{
+    static const auto name = *lc::platform::RecordName::parse("chiharu/addresses");
+    return name;
+}
+
 const lc::platform::RecordName& usersRecord()
 {
     static const auto name = *lc::platform::RecordName::parse("chiharu/users");
@@ -292,7 +298,7 @@ std::optional<ConsoleStore::Saved> decodeConsoles(std::string_view text)
             auto id = HardwareId::parse(fields.text());
             if (!id)
                 return false;
-            saved.consoles.push_back({ *id, Firmware::newest(Generation::ps5), ConsoleName::of(Generation::ps5) });
+            saved.consoles.push_back({ *id, Firmware::newest(lc::consoles::Generation::ps5), ConsoleName::of(lc::consoles::Generation::ps5) });
             return true;
         }
         if (key == "pairing")
@@ -669,6 +675,10 @@ std::optional<Settings> readSettings(lc::platform::RecordStore& records)
                 settings.fps = fields.number<std::uint32_t>().value_or(settings.fps);
             else if (key == "bitrate")
                 settings.bitrate_kbps = fields.number<std::uint32_t>().value_or(settings.bitrate_kbps);
+            else if (key == "away_height")
+                settings.away_height = fields.number<std::uint32_t>().value_or(settings.away_height);
+            else if (key == "away_bitrate")
+                settings.away_bitrate_kbps = fields.number<std::uint32_t>().value_or(settings.away_bitrate_kbps);
             else if (key == "codec")
                 settings.hevc = fields.text() == "h265";
             else if (key == "swap_buttons")
@@ -691,12 +701,39 @@ bool writeSettings(lc::platform::RecordStore& records, const Settings& settings)
     out.key("height").field(settings.height).end();
     out.key("fps").field(settings.fps).end();
     out.key("bitrate").field(settings.bitrate_kbps).end();
+    out.key("away_height").field(settings.away_height).end();
+    out.key("away_bitrate").field(settings.away_bitrate_kbps).end();
     out.key("codec").field(settings.hevc ? "h265" : "h264").end();
     out.key("swap_buttons").field(settings.swap_buttons ? 1 : 0).end();
     out.key("vibration_level").field(settings.vibration).end();
     out.key("show_stats").field(settings.show_stats ? 1 : 0).end();
     out.key("frame_pacing").field(settings.frame_pacing ? 1 : 0).end();
     return records.write_atomic(settingsRecord(), out.bytes()).has_value();
+}
+
+// ---- addresses
+
+std::optional<std::vector<std::string>> readAddresses(lc::platform::RecordStore& records)
+{
+    using Addresses = std::vector<std::string>;
+    return readRecord<Addresses>(records, addressesRecord(), [](std::string_view text) -> std::optional<Addresses> {
+        Addresses addresses;
+        bool read = forEachRow(text, [&](std::string_view key, Fields& fields) {
+            if (key == "address")
+                if (auto address = fields.text(); !address.empty())
+                    addresses.emplace_back(address);
+            return true;
+        });
+        return read ? std::optional(addresses) : std::nullopt;
+    });
+}
+
+bool writeAddresses(lc::platform::RecordStore& records, const std::vector<std::string>& addresses)
+{
+    Writer out;
+    for (const auto& address : addresses)
+        out.key("address").field(address).end();
+    return records.write_atomic(addressesRecord(), out.bytes()).has_value();
 }
 
 } // namespace chiharu::detail
