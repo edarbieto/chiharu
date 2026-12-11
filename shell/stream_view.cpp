@@ -5,6 +5,9 @@
 
 #include "tabs.hpp"
 
+#include <string>
+#include <vector>
+
 #ifdef BOREALIS_USE_DEKO3D
 #include <borealis/platforms/switch/switch_video.hpp>
 #endif
@@ -133,34 +136,82 @@ class StreamView : public brls::Box
         }
     }
 
-    // A few lines in a corner, over a dark band so they read on any picture.
+    // A few labelled lines in a corner, over a dark band so they read on
+    // any picture. A line that is out of the ordinary turns amber.
     void drawStats(NVGcontext* vg, float x, float y)
     {
         auto stats = engine.streamStats();
         if (!stats || stats->width == 0)
             return;
-        char lines[2][160];
-        std::snprintf(lines[0], sizeof lines[0],
-            "%ux%u  %.0f/%.0f fps  ui %.0f fps (worst %.0f ms)  %.1f Mbps  rtt %.1f ms  %u dropped", stats->width,
-            stats->height, stats->fps_decoded, stats->fps_shown, stats->fps_ui, stats->ui_worst_ms, stats->mbps,
-            stats->round_trip_ms, stats->dropped);
-        std::snprintf(lines[1], sizeof lines[1], "decode %.1f  arrival>decoded %.1f  decoded>shown %.1f  total %.1f ms",
-            stats->decode_ms, stats->arrival_decoded_ms, stats->decoded_shown_ms, stats->arrival_shown_ms);
+
+        struct Line
+        {
+            std::string label, text;
+            bool warn = false;
+        };
+        std::vector<Line> lines;
+        char text[192];
+
+        std::snprintf(text, sizeof text, "%ux%u · %u fps · %s · %.1f Mbps · %s", stats->width, stats->height, stats->fps,
+            stats->hevc ? "H.265" : "H.264", stats->mbps, stats->over_internet ? "through PSN" : "at home");
+        lines.push_back({ {}, text });
+
+        if (stats->round_trip_ms)
+        {
+            int used = std::snprintf(text, sizeof text, "round trip %.0f ms", *stats->round_trip_ms);
+            if (stats->round_trip_max_ms && *stats->round_trip_max_ms > *stats->round_trip_ms * 1.5f)
+                used += std::snprintf(text + used, sizeof text - used, " (max %.0f)", *stats->round_trip_max_ms);
+            if (stats->jitter_ms)
+                used += std::snprintf(text + used, sizeof text - used, " · jitter %.0f ms", *stats->jitter_ms);
+            if (stats->loss_percent)
+                std::snprintf(text + used, sizeof text - used, " · loss %.1f %%", *stats->loss_percent);
+            // Past these the stream is visibly late or patchy.
+            lines.push_back({ "Network", text, *stats->round_trip_ms > 100 || stats->loss_percent.value_or(0) > 2 });
+        }
+        else
+            lines.push_back({ "Network", "not measured yet" });
+
+        std::snprintf(text, sizeof text, "%.0f of %u shown · %u dropped here", stats->fps_shown, stats->fps,
+            stats->dropped);
+        lines.push_back({ "Frames", text, stats->fps && stats->fps_shown < stats->fps * 0.9f });
+
+        if (stats->fps_shown > 0)
+            std::snprintf(text, sizeof text, "%.0f ms: decode %.1f + wait for the screen %.1f",
+                stats->arrival_shown_ms, stats->decode_ms, stats->decoded_shown_ms);
+        else
+            std::snprintf(text, sizeof text, "no frames to time");
+        lines.push_back({ "This side", text });
+
+        if (stats->stalled_ms >= 500)
+        {
+            std::snprintf(text, sizeof text, "No new picture for %.1f s", stats->stalled_ms / 1000);
+            lines.push_back({ {}, text, true });
+        }
 
         constexpr float size = 15, pad = 6;
         nvgFontFaceId(vg, brls::Application::getFont(brls::FONT_REGULAR));
         nvgFontSize(vg, size);
         nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-        float width = 0;
-        for (const auto* line : lines)
-            width = std::max(width, nvgTextBounds(vg, 0, 0, line, nullptr, nullptr));
+        // Values line up after the widest label.
+        float column = 0, width = 0;
+        for (const auto& line : lines)
+            if (!line.label.empty())
+                column = std::max(column, nvgTextBounds(vg, 0, 0, line.label.c_str(), nullptr, nullptr) + 2 * pad);
+        for (const auto& line : lines)
+            width = std::max(width, (line.label.empty() ? 0 : column)
+                    + nvgTextBounds(vg, 0, 0, line.text.c_str(), nullptr, nullptr));
         nvgBeginPath(vg);
-        nvgRect(vg, x, y, width + 2 * pad, 2 * size + 2 * pad);
+        nvgRect(vg, x, y, width + 2 * pad, lines.size() * size + 2 * pad);
         nvgFillColor(vg, nvgRGBAf(0, 0, 0, 0.55f));
         nvgFill(vg);
-        nvgFillColor(vg, nvgRGBf(1, 1, 1));
-        for (int i = 0; i < 2; ++i)
-            nvgText(vg, x + pad, y + pad + i * size, lines[i], nullptr);
+        for (std::size_t i = 0; i < lines.size(); ++i)
+        {
+            nvgFillColor(vg, lines[i].warn ? nvgRGBf(1, 0.75f, 0.2f) : nvgRGBf(1, 1, 1));
+            float top = y + pad + i * size;
+            if (!lines[i].label.empty())
+                nvgText(vg, x + pad, top, lines[i].label.c_str(), nullptr);
+            nvgText(vg, x + pad + (lines[i].label.empty() ? 0 : column), top, lines[i].text.c_str(), nullptr);
+        }
     }
 
     chiharu::Engine& engine;

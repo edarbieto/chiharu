@@ -31,8 +31,9 @@ StreamEvent toEvent(const lc::play::Outcome& outcome)
 
 } // namespace
 
-Stream::Stream(Engine::StreamListener listener, const Settings& settings)
+Stream::Stream(Engine::StreamListener listener, const Settings& settings, bool overInternet)
     : listener(std::move(listener))
+    , overInternet(overInternet)
     , presenter(statistics, settings.frame_pacing)
     , decoder([this](std::uint16_t frame, int error) {
         std::shared_ptr<lc::play::Session> live;
@@ -129,7 +130,8 @@ void Stream::on_stream_description(const lc::media::StreamDescription& descripti
 {
     audio.describe(description.audio);
     if (description.picture)
-        statistics.picture(description.picture->width, description.picture->height);
+        statistics.picture(description.picture->width, description.picture->height, description.picture->max_fps,
+            description.picture->codec == lc::media::VideoCodec::h265);
     if (description.picture)
         std::fprintf(stderr, "stream: %ux%u at %u fps, %u kbps, codec %d\n", description.picture->width,
             description.picture->height, description.picture->max_fps, description.picture->bitrate_kbps,
@@ -140,7 +142,7 @@ StreamStats Stream::stats()
 {
     // Asked of the session only once a second, and outside the statistics'
     // lock, which the session's own thread also takes.
-    std::optional<std::chrono::microseconds> roundTrip;
+    Stats::Link figures;
     if (statistics.due())
     {
         std::shared_ptr<lc::play::Session> live;
@@ -149,10 +151,26 @@ StreamStats Stream::stats()
             live = session;
         }
         if (live)
-            if (auto link = live->statistics().link; link.round_trip.present)
-                roundTrip = std::chrono::microseconds(link.round_trip.smoothed_us);
+        {
+            using us  = std::chrono::microseconds;
+            auto link = live->statistics().link;
+            if (link.round_trip.present)
+            {
+                figures.roundTrip = us(link.round_trip.smoothed_us);
+                if (link.round_trip.recent_max_us)
+                    figures.roundTripMax = us(link.round_trip.recent_max_us);
+            }
+            if (link.reception.present)
+            {
+                figures.jitter   = us(link.reception.jitter_us);
+                figures.received = link.reception.received;
+                figures.lost     = link.reception.lost;
+            }
+        }
     }
-    return statistics.read(roundTrip);
+    auto stats          = statistics.read(figures);
+    stats.over_internet = overInternet;
+    return stats;
 }
 
 lc::media::VideoResult Stream::on_video(const lc::media::VideoUnit& unit)

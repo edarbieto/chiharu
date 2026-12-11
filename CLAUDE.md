@@ -106,9 +106,16 @@ Known latency sources on Switch, to keep in mind from day one:
   it can't stay a frame behind. On by default, decided against the
   premise's usual call: skipped frames showed more than ~10 ms of delay,
   so here smoothness wins.
-- **Stream stats** (in-stream menu, saved): resolution, decoded/shown/UI
-  fps, Mbps, round trip, frames dropped here, and where a frame's time
-  goes. Off by default; it was on while latency was measured.
+- **Stream stats** (in-stream menu, saved; off by default): labelled
+  lines for the picture (size, fps, codec, Mbps, at home or through
+  PSN), the network (round trip, its recent max when well above, jitter,
+  packet loss over the last second), frames (shown of expected, dropped
+  here) and this side's time (decode + wait for the screen). A line out
+  of the ordinary turns amber (round trip over 100 ms, loss over 2 %,
+  under 90 % of frames shown). "No new picture for N s" is computed on
+  every UI frame, so a stream that nearly stops shows at once instead of
+  the last good second. Times on this side are only what the Switch
+  adds: delay piling up in the network shows in the round trip.
 - **Playing away from home goes through PSN, chosen on its own:** a
   paired console that doesn't answer the search here is listed as
   "Away, through PSN" (after 2 s, so the consoles at home answer first)
@@ -296,9 +303,7 @@ alignment, not the block height.)
 
 ## Pending
 
-- Make the stream stats say more, and plainly: what each figure means,
-  and a stream that nearly stops (frames not arriving, a growing delay
-  in the network) must show as such, not as the last good numbers.
+Nothing open.
 
 ## Testing on the Switch
 

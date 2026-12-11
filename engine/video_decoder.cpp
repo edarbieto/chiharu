@@ -190,13 +190,12 @@ void VideoDecoder::run(std::stop_token stop)
 
         // The arrival time rides along as the picture's timestamp, for the
         // presenter to measure the whole way.
-        auto start = Clock::now();
-        int out    = 0;
-        int error  = codec.decode(packet.bytes.data(), packet.size, packet.arrival.time_since_epoch().count(), out,
-             picture);
-        auto end   = Clock::now();
+        int out   = 0;
+        int error = codec.decode(packet.bytes.data(), packet.size, packet.arrival.time_since_epoch().count(), out,
+            picture);
+        auto end  = Clock::now();
         for (int i = 0; i < out; ++i)
-            stats.decoded(end - start, end - packet.arrival);
+            stats.decoded(end - packet.arrival);
         if (packet.picture)
             decoded(packet.frame, error < 0 ? error : 0);
     }

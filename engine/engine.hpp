@@ -126,21 +126,34 @@ enum class StreamEvent
     failed,
 };
 
-// One second of a stream, seen from this side. "Shown" is when a picture
-// is drawn into the UI's frame; the screen shows it at its next refresh.
+// The last full second of a stream, but stalled_ms, which is live. "Shown"
+// is when a picture is drawn into the UI's frame; the screen shows it at
+// its next refresh. Times on this side are averages over the frames of
+// the second, so they say nothing when none came: see fps and stalled_ms.
 struct StreamStats
 {
-    std::uint32_t width = 0, height = 0;
+    // The picture, as the console describes it.
+    std::uint32_t width = 0, height = 0, fps = 0;
+    bool hevc           = false;
+    bool over_internet  = false; // through PSN
+    float mbps          = 0; // video received
+
+    // The network, as the session measures it; nullopt until it has.
+    std::optional<float> round_trip_ms;
+    std::optional<float> round_trip_max_ms; // the largest of the last ten seconds
+    std::optional<float> jitter_ms; // how unevenly packets arrive
+    std::optional<float> loss_percent; // packets lost in the last second
+
+    // Frames.
     float fps_decoded = 0, fps_shown = 0;
-    float fps_ui = 0; // frames the UI drew
-    float ui_worst_ms = 0; // the longest gap between two of them
-    float mbps = 0; // video received
-    float decode_ms = 0; // in the hardware decoder
-    float arrival_decoded_ms = 0; // from arrival: waiting, then decoding
+    std::uint32_t dropped = 0; // lost on this side: decoded but never shown
+    float stalled_ms      = 0; // since the last new picture, once that is long
+
+    // This side.
+    float decode_ms        = 0; // in the hardware decoder, with its queue
     float decoded_shown_ms = 0; // waiting for the UI's frame
     float arrival_shown_ms = 0;
-    std::uint32_t dropped = 0; // frames lost on this side
-    float round_trip_ms = 0; // network, as the session measures it; 0 if unknown
+    float fps_ui = 0, ui_worst_ms = 0; // the UI's frames, and its longest gap
 };
 
 // The virtual touchpad on the touch screen, in screen pixels (1280x720).
