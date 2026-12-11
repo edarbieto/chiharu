@@ -4,3 +4,6 @@
 [submodule "library/libchiaki-core"]
 	path = library/libchiaki-core
 	url = https://github.com/chiaki-ng/chiaki-ng-core.git
+[submodule "library/qrcodegen"]
+	path = library/qrcodegen
+	url = https://github.com/nayuki/QR-Code-generator.git

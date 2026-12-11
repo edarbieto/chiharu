@@ -4,8 +4,16 @@
 #include <borealis.hpp>
 #include <engine.hpp>
 
+#include <functional>
+#include <memory>
+
 brls::View* createConsolesTab(chiharu::Engine& engine);
-brls::View* createSettingsTab();
+brls::View* createSettingsTab(chiharu::Engine& engine);
+
+// Opens the PSN sign-in dialog; signedIn runs on the UI thread on success.
+void openSignIn(chiharu::Engine& engine, std::function<void()> signedIn);
+
+void showMessage(const std::string& text);
 
 // A vertical, scrollable list of cells with the sidebar's padding, the
 // standard look of a settings page.
@@ -19,3 +27,64 @@ inline brls::Box* addScrollingList(brls::ScrollingFrame* frame)
     frame->setContentView(list);
     return list;
 }
+
+// The content of a dialog that owns the engine's task (sign-in, pairing).
+// However the dialog goes away, by its button or with B, the task is
+// cancelled with it.
+class TaskDialog : public brls::Box
+{
+  public:
+    TaskDialog(chiharu::Engine& engine, const std::string& text)
+        : brls::Box(brls::Axis::COLUMN)
+        , engine(engine)
+    {
+        auto style = brls::getStyle();
+        setAlignItems(brls::AlignItems::CENTER);
+        setPadding(style["brls/dialog/paddingTopBottom"], style["brls/dialog/paddingLeftRight"],
+            style["brls/dialog/paddingTopBottom"], style["brls/dialog/paddingLeftRight"]);
+
+        status = new brls::Label();
+        status->setFontSize(style["brls/dialog/fontSize"]);
+        status->setHorizontalAlign(brls::HorizontalAlign::CENTER);
+        status->setSingleLine(false);
+        status->setText(text);
+        addView(status);
+
+        dialog = new brls::Dialog(this);
+        dialog->addButton("Cancel", [] {});
+    }
+
+    ~TaskDialog() override
+    {
+        engine.cancelTask();
+    }
+
+    void open()
+    {
+        dialog->open();
+    }
+
+    // Runs f on the UI thread, only while this dialog exists. For callbacks
+    // that arrive on engine threads.
+    void later(std::function<void()> f)
+    {
+        brls::sync([weak = std::weak_ptr<bool>(alive), f = std::move(f)] {
+            if (weak.lock())
+                f();
+        });
+    }
+
+    // Closes the dialog, then runs then.
+    void finish(std::function<void()> then = [] {})
+    {
+        dialog->close(std::move(then));
+    }
+
+  protected:
+    chiharu::Engine& engine;
+    brls::Label* status;
+
+  private:
+    brls::Dialog* dialog;
+    std::shared_ptr<bool> alive = std::make_shared<bool>(true);
+};

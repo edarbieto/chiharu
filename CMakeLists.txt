@@ -44,15 +44,20 @@ set(LIBCHIAKING_SYSTEM_SIMDUTF ON CACHE BOOL "" FORCE)
 add_subdirectory(library/libchiaki-core EXCLUDE_FROM_ALL)
 
 # engine: no UI. Links the core; the shell only sees engine/engine.hpp.
-add_library(chiharu_engine STATIC engine/engine.cpp)
+add_library(chiharu_engine STATIC engine/engine.cpp engine/stores.cpp)
 target_include_directories(chiharu_engine PUBLIC engine)
 set_target_properties(chiharu_engine PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 target_compile_options(chiharu_engine PRIVATE -Wall -Wextra -ffunction-sections -fdata-sections)
 target_link_libraries(chiharu_engine PRIVATE
     libchiaking_chiaki_ng libchiaking_crypto_libnx libchiaking_curl)
 
+# QR codes for PSN sign-in. Third-party C: built apart, without our warnings.
+add_library(qrcodegen STATIC library/qrcodegen/c/qrcodegen.c)
+target_include_directories(qrcodegen SYSTEM PUBLIC library/qrcodegen/c)
+
 add_executable(chiharu
     shell/main.cpp
+    shell/account.cpp
     shell/consoles_tab.cpp
     shell/settings_tab.cpp
     # libnx service init/exit hooks that borealis' Switch platform expects.
@@ -61,7 +66,7 @@ add_executable(chiharu
 # C++23: engine.hpp uses std::expected.
 set_target_properties(chiharu PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 target_compile_options(chiharu PRIVATE -Wall -Wextra -ffunction-sections -fdata-sections)
-target_link_libraries(chiharu PRIVATE borealis chiharu_engine)
+target_link_libraries(chiharu PRIVATE borealis chiharu_engine qrcodegen)
 # switch_wrapper.c redirects stdout to nxlink only when DEBUG is defined.
 target_compile_definitions(chiharu PRIVATE $<$<CONFIG:Debug>:DEBUG>)
 

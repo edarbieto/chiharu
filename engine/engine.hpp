@@ -8,6 +8,7 @@
 #include <expected>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,42 @@ struct NetworkState
     bool failed; // the search stopped on an error, not on request
 };
 
+enum class SignInStep
+{
+    preparing,
+    awaiting_approval, // url and code are set: show them as a QR code
+    signing_in,
+};
+
+struct SignInPrompt
+{
+    SignInStep step;
+    std::string url;
+    std::string code;
+};
+
+enum class SignInError
+{
+    cancelled,
+    declined,
+    expired,
+    network,
+    failed,
+};
+
+enum class PairError
+{
+    bad_pin, // not eight digits; nothing was sent
+    not_signed_in,
+    unknown_console,
+    refused, // usually a wrong PIN
+    unreachable,
+    timed_out,
+    cancelled,
+    not_saved,
+    failed,
+};
+
 class Engine
 {
   public:
@@ -55,11 +92,29 @@ class Engine
     Engine(const Engine&)            = delete;
     Engine& operator=(const Engine&) = delete;
 
-    // Searches the local network on an engine thread until stopSearch().
-    // The listener runs on that thread, once per change.
+    // Callbacks below run on engine threads, never on the caller's.
+
+    // Searches the local network until stopSearch(), once per change.
     using NetworkListener = std::function<void(const NetworkState&)>;
     void startSearch(NetworkListener listener);
     void stopSearch();
+
+    // The signed-in PSN account's online id, if any.
+    std::optional<std::string> account() const;
+    void signOut();
+
+    // Sign-in and pairing share one task thread: starting either cancels
+    // the one running, and cancelTask() ends it.
+    using SignInProgress = std::function<void(const SignInPrompt&)>;
+    using SignInDone     = std::function<void(std::expected<std::string, SignInError>)>; // online id
+    void startSignIn(SignInProgress progress, SignInDone done);
+
+    // The console must be showing its PIN (Settings > System > Remote Play
+    // > Pair Device). On success the console comes back paired.
+    using PairDone = std::function<void(std::expected<ConsoleInfo, PairError>)>;
+    void startPairing(const std::string& console_id, const std::string& pin, PairDone done);
+
+    void cancelTask();
 
   private:
     struct Impl;

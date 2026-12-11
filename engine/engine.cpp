@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 #include "engine.hpp"
-#include "memory_stores.hpp"
+#include "stores.hpp"
 
 #include <libchiaking/chiaki_ng.hpp>
 #include <libchiaking/platform/crypto/libnx/provider.hpp>
 #include <libchiaking/platform/curl/services.hpp>
 #include <libchiaking/platform/runtime/random_provider.hpp>
 
+#include <array>
+#include <cstdio>
 #include <filesystem>
 #include <optional>
 #include <thread>
@@ -68,6 +70,76 @@ class Watcher final : public lc::consoles::NetworkWatcher
     Engine::NetworkListener& listener;
 };
 
+// PSN wants a UUID (version 4) per authorisation request.
+std::string correlationId(lc::platform::SecureRandomProvider& random)
+{
+    std::array<std::byte, 16> bytes{};
+    if (!random.fill_bytes(bytes))
+        return {}; // the core refuses an empty id with invalid_request
+    bytes[6] = (bytes[6] & std::byte{ 0x0f }) | std::byte{ 0x40 };
+    bytes[8] = (bytes[8] & std::byte{ 0x3f }) | std::byte{ 0x80 };
+
+    static constexpr char digits[] = "0123456789abcdef";
+    std::string text;
+    for (std::size_t i = 0; i < bytes.size(); ++i)
+    {
+        if (i == 4 || i == 6 || i == 8 || i == 10)
+            text += '-';
+        text += digits[std::to_integer<unsigned>(bytes[i]) >> 4];
+        text += digits[std::to_integer<unsigned>(bytes[i]) & 0xf];
+    }
+    return text;
+}
+
+SignInError toSignInError(const lc::users::SignInError& error)
+{
+    using Kind = lc::users::SignInErrorKind;
+    // stderr reaches nxlink in debug builds; step and cause are fixed
+    // strings, never secrets.
+    std::fprintf(stderr, "sign-in failed: kind %d, http %u, step '%.*s', cause '%.*s'\n",
+        static_cast<int>(error.kind()), static_cast<unsigned>(error.http_status()),
+        static_cast<int>(error.step().size()), error.step().data(),
+        static_cast<int>(error.cause().size()), error.cause().data());
+    switch (error.kind())
+    {
+        case Kind::cancelled:
+            return SignInError::cancelled;
+        case Kind::declined:
+            return SignInError::declined;
+        case Kind::expired:
+            return SignInError::expired;
+        case Kind::transport:
+        case Kind::unavailable:
+        case Kind::rate_limited:
+            return SignInError::network;
+        default:
+            return SignInError::failed;
+    }
+}
+
+PairError toPairError(const lc::consoles::PairingFailure& failure)
+{
+    using Reason = lc::consoles::PairingFailure::Reason;
+    std::fprintf(stderr, "pairing failed: reason %d, http %u, ps reason %u\n", static_cast<int>(failure.reason),
+        static_cast<unsigned>(failure.http_status.value_or(0)), static_cast<unsigned>(failure.ps_reason.value_or(0)));
+    switch (failure.reason)
+    {
+        case Reason::refused:
+            return PairError::refused;
+        case Reason::unreachable:
+        case Reason::address_not_for_generation:
+            return PairError::unreachable;
+        case Reason::timed_out:
+            return PairError::timed_out;
+        case Reason::cancelled:
+            return PairError::cancelled;
+        case Reason::not_saved:
+            return PairError::not_saved;
+        default:
+            return PairError::failed;
+    }
+}
+
 } // namespace
 
 struct Engine::Impl
@@ -76,18 +148,45 @@ struct Engine::Impl
     // random, and the core borrows the services and stores.
     lc::platform::SystemSecureRandom random;
     lc::platform::CurlPlatformServices services;
-    detail::MemoryConsoleStore consoleStore;
-    detail::MemoryCredentialStore credentialStore;
+    detail::SavedConsoles consoleStore{ services.storage() };
+    detail::SavedUsers userStore{ services.storage() };
     detail::MemoryDatacenterStore datacenterStore;
     std::optional<lc::ChiakiNg> core;
 
     std::optional<lc::platform::StopSource> searchStop;
     std::jthread searchThread;
+    std::optional<lc::platform::StopSource> taskStop;
+    std::jthread taskThread;
 
     explicit Impl(const std::string& data_dir)
         : services(data_dir, "chiharu", "engine",
               std::make_unique<lc::platform::libnx::LibnxCryptoProvider>(random))
     {
+    }
+
+    // The account Chiharu plays as: the first one signed in to PSN.
+    std::shared_ptr<lc::users::PsUser> user()
+    {
+        for (auto& user : core->users().everyone())
+            if (user->has_psn_account())
+                return user;
+        return nullptr;
+    }
+
+    template <class Work>
+    void runTask(Work work)
+    {
+        stopTask();
+        taskStop.emplace();
+        taskThread = std::jthread([token = taskStop->token(), work = std::move(work)]() mutable { work(token); });
+    }
+
+    void stopTask()
+    {
+        if (!taskThread.joinable())
+            return;
+        taskStop->request_stop();
+        taskThread.join();
     }
 };
 
@@ -98,6 +197,7 @@ Engine::Engine(std::unique_ptr<Impl> impl)
 
 Engine::~Engine()
 {
+    impl->stopTask();
     stopSearch();
 }
 
@@ -108,10 +208,10 @@ std::expected<std::unique_ptr<Engine>, Engine::OpenError> Engine::open(const std
     if (error)
         return std::unexpected(OpenError::storage);
 
-    auto impl    = std::make_unique<Impl>(data_dir);
-    auto opened  = lc::ChiakiNg::open(impl->services.factory(),
+    auto impl   = std::make_unique<Impl>(data_dir);
+    auto opened = lc::ChiakiNg::open(impl->services.factory(),
         lc::ChiakiNg::Stores{
-            .credentials = impl->credentialStore,
+            .credentials = impl->userStore,
             .consoles    = impl->consoleStore,
             .datacenters = impl->datacenterStore,
             .devices     = nullptr,
@@ -121,6 +221,10 @@ std::expected<std::unique_ptr<Engine>, Engine::OpenError> Engine::open(const std
         return std::unexpected(opened.error() == lc::ChiakiNg::Missing::crypto ? OpenError::no_crypto
                                                                                : OpenError::no_http);
     impl->core.emplace(std::move(*opened));
+
+    // Nothing is sent to PSN here: saved tokens are renewed when used.
+    if (!impl->core->users().welcome_back() || !impl->core->consoles().remember_saved())
+        return std::unexpected(OpenError::storage);
     return std::unique_ptr<Engine>(new Engine(std::move(impl)));
 }
 
@@ -130,9 +234,9 @@ void Engine::startSearch(NetworkListener listener)
         return;
 
     impl->searchStop.emplace();
-    impl->searchThread = std::jthread([this, listener = std::move(listener)]() mutable {
+    impl->searchThread = std::jthread([this, token = impl->searchStop->token(), listener = std::move(listener)]() mutable {
         Watcher watcher(listener);
-        auto result = impl->core->consoles().find_on_my_network({}, watcher, impl->searchStop->token());
+        auto result = impl->core->consoles().find_on_my_network({}, watcher, token);
         if (!result)
             listener(NetworkState{ {}, false, true });
     });
@@ -144,6 +248,94 @@ void Engine::stopSearch()
         return;
     impl->searchStop->request_stop();
     impl->searchThread.join();
+}
+
+std::optional<std::string> Engine::account() const
+{
+    auto user = impl->user();
+    if (!user)
+        return std::nullopt;
+    return user->online_id();
+}
+
+void Engine::signOut()
+{
+    if (auto user = impl->user())
+        (void)impl->core->sign_out(user->account_id());
+}
+
+void Engine::startSignIn(SignInProgress progress, SignInDone done)
+{
+    impl->runTask([this, progress = std::move(progress), done = std::move(done)](const lc::platform::StopToken& stop) {
+        auto device = lc::users::DeviceId::generate(impl->random);
+        if (!device)
+        {
+            done(std::unexpected(SignInError::failed));
+            return;
+        }
+
+        auto observer = [&progress](const lc::users::QrSignInState& state) {
+            switch (state.step())
+            {
+                case lc::users::QrSignInStep::preparing:
+                    progress({ SignInStep::preparing, {}, {} });
+                    break;
+                case lc::users::QrSignInStep::awaiting_approval:
+                    progress({ SignInStep::awaiting_approval, std::string{ state.approval_url() },
+                        std::string{ state.user_code() } });
+                    break;
+                case lc::users::QrSignInStep::signing_in:
+                    progress({ SignInStep::signing_in, {}, {} });
+                    break;
+                case lc::users::QrSignInStep::signed_in:
+                case lc::users::QrSignInStep::failed:
+                    break; // reported through done
+            }
+        };
+
+        auto user = impl->core->users().sign_in_with_qr(*device, correlationId(impl->random), stop, observer,
+            lc::users::QrSignInOptions{}.device_name("Chiharu"));
+        if (!user)
+            done(std::unexpected(toSignInError(user.error())));
+        else
+            done((*user)->online_id());
+    });
+}
+
+void Engine::startPairing(const std::string& console_id, const std::string& pin, PairDone done)
+{
+    impl->runTask([this, console_id, pin, done = std::move(done)](const lc::platform::StopToken& stop) {
+        auto parsed = lc::consoles::PairingPin::parse(pin);
+        if (!parsed)
+        {
+            done(std::unexpected(PairError::bad_pin));
+            return;
+        }
+        auto user = impl->user();
+        if (!user)
+        {
+            done(std::unexpected(PairError::not_signed_in));
+            return;
+        }
+        auto id      = lc::consoles::HardwareId::parse(console_id);
+        auto console = id ? impl->core->consoles().find(*id) : nullptr;
+        if (!console)
+        {
+            done(std::unexpected(PairError::unknown_console));
+            return;
+        }
+
+        auto paired = impl->core->consoles().pair_at_home(*user, *console, std::move(*parsed), stop);
+        if (!paired)
+            done(std::unexpected(toPairError(paired.error())));
+        else
+            done(toInfo(**paired));
+    });
+}
+
+void Engine::cancelTask()
+{
+    impl->stopTask();
 }
 
 } // namespace chiharu

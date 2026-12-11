@@ -38,7 +38,7 @@ Known latency sources on Switch, to keep in mind from day one:
   for presenting video.
 - **License: AGPLv3**, because the core is AGPLv3. Source stays public.
 - **Third-party code lives under `library/` as git submodules**
-  (`library/borealis`, later `library/libchiaki-core`).
+  (`library/borealis`, `library/libchiaki-core`, `library/qrcodegen`).
 - **libchiaki-core is an upstream submodule and is never patched.** Updating
   it means moving the submodule and adapting to API changes. If something is
   missing, send it upstream or solve it with the core's providers.
@@ -50,6 +50,17 @@ Known latency sources on Switch, to keep in mind from day one:
   `scripts/fetch-deps.sh`, unpacked into `deps/nx`, gitignored). devkitPro's
   `switch-curl` is too old (7.69; the core needs 7.86+ with WebSocket). Not
   installed into `/opt/devkitpro`, so devkitPro's own packages stay intact.
+- **PSN sign-in by QR code** (the core's `sign_in_with_qr`): the user
+  approves on a phone, no typing. It yields the account id pairing needs
+  and, later, play over the internet. Typing an account id by hand was
+  ruled out as poor UX.
+- **Consoles and users persist as text records on the SD card** through the
+  core's `RecordStore` (`engine/stores.cpp`), under
+  `sdmc:/switch/chiharu`. Pairing keys and PSN tokens are stored in the
+  clear: Switch homebrew has no keychain, so the SD card is the trust
+  boundary, as for other Switch clients.
+- **QR codes are drawn with nayuki's qrcodegen** (`library/qrcodegen`, MIT,
+  C file only): tiny, no dependencies.
 - **Layers, dependencies only point down:**
 
   ```
@@ -115,13 +126,15 @@ devkitPro's platform flags (`-march`, `-mtp=soft`, `-D__SWITCH__`). The root
 ## Engine
 
 `engine/engine.hpp` is all the shell sees: plain types, no core headers.
-Today it opens the core (stock curl services + libnx crypto) and searches
-the local network on its own thread. Stores are in memory
-(`engine/memory_stores.hpp`) until persistence lands. Records go to
-`sdmc:/switch/chiharu`.
+It opens the core (stock curl services + libnx crypto), loads saved users
+and consoles, searches the local network on its own thread, and runs one
+task at a time (QR sign-in or PIN pairing) on another. The shell's
+`TaskDialog` owns that task: closing the dialog cancels it.
 
 First hardware run (2026-12-10): finds a PS5 on the LAN; switching tabs
 stops and restarts the search with no hang; heap stays at ~28-29 MiB.
+QR sign-in and PIN pairing with a PS5 work; account and pairing survive a
+restart. Heap ~30-31 MiB after both.
 
 ## Testing on the Switch
 

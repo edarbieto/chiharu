@@ -40,7 +40,7 @@ int main()
 
     auto* tabs = new brls::TabFrame();
     tabs->addTab("Consoles", [&engine] { return createConsolesTab(**engine); });
-    tabs->addTab("Settings", createSettingsTab);
+    tabs->addTab("Settings", [&engine] { return createSettingsTab(**engine); });
 
     auto* frame = new brls::AppletFrame(tabs);
     frame->setTitle("Chiharu");
