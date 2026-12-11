@@ -55,6 +55,9 @@ add_library(chiharu_engine STATIC
     engine/engine.cpp engine/stores.cpp engine/stream.cpp
     engine/input.cpp engine/audio.cpp engine/video_decoder.cpp engine/video_presenter.cpp)
 target_include_directories(chiharu_engine PUBLIC engine)
+# For curl_global_cleanup (engine.cpp). curl itself comes linked through the
+# core; its imported target is only visible inside the core's directory.
+target_include_directories(chiharu_engine SYSTEM PRIVATE ${NX_DEPS}/curl/include)
 set_target_properties(chiharu_engine PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 target_compile_options(chiharu_engine PRIVATE -Wall -Wextra -ffunction-sections -fdata-sections)
 # ffmpeg from deps/nx, built with the nvtegra hwaccel. Named by path:

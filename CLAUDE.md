@@ -95,15 +95,16 @@ Known latency sources on Switch, to keep in mind from day one:
   DualSense's, and full scale felt too strong. Rumble (PS4 games) is a
   steady level per side; haptics (PS5 games, 3 kHz audio) become their
   loudness every 5 ms, played at most 100 ms behind.
-- **Frame pacing is a setting, off by default.** Off, the newest
+- **Frame pacing is a setting, on by default.** Off, the newest
   picture is drawn at each screen refresh and an older one never shown
   is dropped: least delay, but when two pictures land in one refresh
   (Wi-Fi bursts, and the console's 60 fps drifting against the screen's
   60 Hz) a frame is skipped, up to ~10 a second. On, pictures are shown
   one per refresh in order: no skips, up to a refresh (~10 ms measured)
   more delay; a second picture left waiting half a second is dropped so
-  it can't stay a frame behind. Looks smoother; off by default as the
-  premise asks.
+  it can't stay a frame behind. On by default, decided against the
+  premise's usual call: skipped frames showed more than ~10 ms of delay,
+  so here smoothness wins.
 - **Stream stats** (in-stream menu, saved): resolution, decoded/shown/UI
   fps, Mbps, round trip, frames dropped here, and where a frame's time
   goes. On by default for now, while latency work goes on.
@@ -229,14 +230,17 @@ Total on this side 6-14 ms, plus up to a refresh until the screen shows
 it. That wait can't go without tearing; what showed was skipped frames,
 hence frame pacing.
 
-Gotcha: the core opens csrng around every random fill. An `.nro` runs
-inside hbmenu's process, so sessions left open by apps that quit mid-fill
-pile up across runs until csrng refuses (0x615); streams then fail at
-`ctrl_startup` with nothing sent. The engine holds csrng open for its
-life, and logs "csrng unavailable" when it can't. It happened once more
-after this, cause not found yet (the hold is released at exit, checked);
-restarting hbmenu frees them. Debug builds
-show the core's own log (svcOutputDebugString, wrapped at link time).
+Gotcha: an `.nro` runs inside hbmenu's process, so services it leaves
+open stay open after it quits. curl's libnx TLS backend opens csrng (and
+ssl) in `curl_global_init`, which the core runs once, and closes them
+only in `curl_global_cleanup`, which nothing ran: each run leaked a
+csrng session until csrng refused (0x615), and streams failed at
+`ctrl_startup` with nothing sent. The engine runs the cleanup last when
+it closes. Checked: 6 sessions free before each of three runs with a
+stream in between. Older leaks only go by restarting hbmenu.
+
+Debug builds show the core's own log (svcOutputDebugString, wrapped at
+link time).
 
 Gotcha: audren takes one of `num_voices` per voice channel; a stereo
 voice with `num_voices = 1` queues buffers that never play, with no

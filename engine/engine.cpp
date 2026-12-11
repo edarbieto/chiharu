@@ -9,6 +9,7 @@
 #include <libchiaking/platform/curl/services.hpp>
 #include <libchiaking/platform/runtime/random_provider.hpp>
 
+#include <curl/curl.h>
 #include <switch.h>
 
 #include <array>
@@ -159,41 +160,32 @@ lc::play::PictureRequest picture(const Settings& settings)
 
 } // namespace
 
-// The core opens the system's random service (csrng) around every fill
-// and closes it after. A homebrew app runs inside its loader's process, so
-// a session left open when the app quits mid-fill outlives it; enough of
-// those and csrng refuses everyone (0x615, out of sessions), which shows
-// up as streams failing at "ctrl_startup" with nothing sent. Held open for
-// the engine's life, the core's opens and closes only count references.
-class RandomService
+// curl's TLS backend for libnx opens the csrng and ssl services in
+// curl_global_init, which the core runs once, and closes them only in
+// curl_global_cleanup, which nothing ran. A homebrew app runs inside its
+// loader's process, so every run left a csrng session behind until csrng
+// refused everyone (0x615): streams then failed at "ctrl_startup" with
+// nothing sent. Cleaned up last, once the core is gone; a no-op if curl
+// was never set up.
+class CurlCleanup
 {
   public:
-    RandomService()
+    CurlCleanup() = default;
+
+    ~CurlCleanup()
     {
-        Result result = csrngInitialize();
-        held          = R_SUCCEEDED(result);
-        if (!held)
-            std::fprintf(stderr, "engine: csrng unavailable (%#x): streams will fail; restart hbmenu\n", result);
+        curl_global_cleanup();
     }
 
-    ~RandomService()
-    {
-        if (held)
-            csrngExit();
-    }
-
-    RandomService(const RandomService&)            = delete;
-    RandomService& operator=(const RandomService&) = delete;
-
-  private:
-    bool held;
+    CurlCleanup(const CurlCleanup&)            = delete;
+    CurlCleanup& operator=(const CurlCleanup&) = delete;
 };
 
 struct Engine::Impl
 {
     // Declaration order is construction order: the crypto provider borrows
     // random, and the core borrows the services and stores.
-    RandomService randomService; // first in, last out
+    CurlCleanup curlCleanup; // first in, last out
     lc::platform::SystemSecureRandom random;
     lc::platform::CurlPlatformServices services;
     detail::SavedConsoles consoleStore{ services.storage() };

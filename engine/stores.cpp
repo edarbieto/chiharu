@@ -674,7 +674,7 @@ std::optional<Settings> readSettings(lc::platform::RecordStore& records)
             else if (key == "swap_buttons")
                 settings.swap_buttons = fields.number<int>().value_or(0) != 0;
             else if (key == "frame_pacing")
-                settings.frame_pacing = fields.number<int>().value_or(0) != 0;
+                settings.frame_pacing = fields.number<int>().value_or(1) != 0;
             else if (key == "show_stats")
                 settings.show_stats = fields.number<int>().value_or(1) != 0;
             else if (key == "vibration_level")

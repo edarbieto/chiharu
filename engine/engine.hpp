@@ -130,7 +130,7 @@ struct Settings
     std::uint32_t fps          = 60; // 30 or 60
     std::uint32_t bitrate_kbps = 0; // 0: picked for the resolution
     bool hevc                  = false; // H.265 instead of H.264
-    bool frame_pacing          = false; // smoother, at up to a frame more delay
+    bool frame_pacing          = true; // smoother, at up to a frame more delay
     bool swap_buttons          = false; // A/B and X/Y by label, not by position
     std::uint32_t vibration    = 1; // 0 off, 1 low, 2 mid, 3 high
     // On by default while latency is being measured.
