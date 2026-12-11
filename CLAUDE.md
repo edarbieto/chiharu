@@ -61,6 +61,16 @@ Known latency sources on Switch, to keep in mind from day one:
   boundary, as for other Switch clients.
 - **QR codes are drawn with nayuki's qrcodegen** (`library/qrcodegen`, MIT,
   C file only): tiny, no dependencies.
+- **Controller mapping is positional**, as a PlayStation player expects
+  the buttons: B = cross, A = circle, Y = square, X = triangle; + = Options,
+  − = Create; ZL/ZR are full L2/R2.
+- **L + R + L3 + R3 opens the stream menu** (as in chiaki-ng on desktop):
+  keep playing, PS button short (control center), PS held (home screen),
+  disconnect, rest mode. While it is open the console sees an idle
+  controller. The PS button lives there because the Switch has no button
+  to spare: Home never reaches an app (it can only be blocked), and of
+  Capture only short presses are reported, without their length.
+  Capture keeps taking screenshots. Games don't read PS anyway.
 - **Layers, dependencies only point down:**
 
   ```
@@ -146,6 +156,10 @@ from the decoder's surfaces, inside borealis' frame, before the UI. Clean
 picture, right colours, 60 fps decode kept. This answers the prototype's
 open question: borealis' deko3d renderer and our video share one device,
 queue and frame.
+
+Controller input (same day): read every 2 ms on its own thread, sent only
+on change. All buttons and sticks respond with no noticeable lag; the
+stream menu, PS short/held and rest mode work.
 
 Gotcha: nvdec surfaces are block linear with blocks 2 GOBs (16 rows) high
 for both planes, whatever the size; deko3d picks taller blocks by

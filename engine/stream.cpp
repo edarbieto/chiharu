@@ -48,10 +48,23 @@ Stream::Stream(Engine::StreamListener listener)
         else
             (void)live->video_presented();
     }, [this](AVFrame* frame) { presenter.push(frame); })
+    , input(
+          [this](const lc::controllers::ControllerState& state) {
+              std::shared_ptr<lc::play::Session> live;
+              {
+                  std::scoped_lock lock(mutex);
+                  live = session;
+              }
+              // Refused until the stream plays; the state is resent on the
+              // next change.
+              if (live)
+                  (void)live->controllers().send(lc::controllers::SeatNumber{}, state);
+          },
+          [this] { this->listener(StreamEvent::menu_requested); })
 {
 }
 
-Stream::~Stream()
+void Stream::end(bool rest)
 {
     std::shared_ptr<lc::play::Session> live;
     {
@@ -60,7 +73,7 @@ Stream::~Stream()
     }
     if (live)
     {
-        live->leave();
+        live->leave(rest ? lc::play::Leave::rest_console : lc::play::Leave::disconnect);
         live->wait_until_ended();
     }
 }

@@ -46,7 +46,7 @@ add_subdirectory(library/libchiaki-core EXCLUDE_FROM_ALL)
 # engine: no UI. Links the core; the shell only sees engine/engine.hpp.
 add_library(chiharu_engine STATIC
     engine/engine.cpp engine/stores.cpp engine/stream.cpp
-    engine/video_decoder.cpp engine/video_presenter.cpp)
+    engine/input.cpp engine/video_decoder.cpp engine/video_presenter.cpp)
 target_include_directories(chiharu_engine PUBLIC engine)
 set_target_properties(chiharu_engine PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 target_compile_options(chiharu_engine PRIVATE -Wall -Wextra -ffunction-sections -fdata-sections)

@@ -10,6 +10,7 @@
 #include <libchiaking/platform/runtime/random_provider.hpp>
 
 #include <array>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <optional>
@@ -372,9 +373,25 @@ void Engine::startStream(const std::string& console_id, StreamListener listener)
     impl->stream = std::move(stream);
 }
 
-void Engine::stopStream()
+void Engine::stopStream(bool rest)
 {
-    impl->stream.reset(); // leaves and waits
+    if (impl->stream)
+        impl->stream->end(rest);
+    impl->stream.reset();
+}
+
+void Engine::pressPs(bool held)
+{
+    // A held PS needs about a second on a PS5 before it counts as held.
+    using namespace std::chrono_literals;
+    if (impl->stream)
+        impl->stream->pressPs(held ? 1200ms : 100ms);
+}
+
+void Engine::pauseInput(bool paused)
+{
+    if (impl->stream)
+        impl->stream->pauseInput(paused);
 }
 
 bool Engine::drawVideo(const VideoTarget& target)

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 // The full-screen stream: the session's progress until the first picture,
-// then the picture. Input is not sent yet.
+// then the picture.
 
 #include "tabs.hpp"
 
@@ -44,10 +44,9 @@ class StreamView : public brls::Box
         status->setText("Connecting to " + console.name + "...");
         addView(status);
 
-        registerAction("Leave", brls::BUTTON_START, [this](brls::View*) {
-            leave({});
-            return true;
-        });
+        // The controller belongs to the console while streaming: the engine
+        // reads it. The UI gets it back only for the stream menu.
+        block();
 
         std::weak_ptr<bool> weak = alive;
         engine.startStream(console.id, [this, weak](chiharu::StreamEvent event) {
@@ -60,7 +59,8 @@ class StreamView : public brls::Box
 
     ~StreamView() override
     {
-        engine.stopStream();
+        unblock();
+        engine.stopStream(rest);
     }
 
     // The picture goes into the framebuffer before the UI renderer draws
@@ -99,6 +99,9 @@ class StreamView : public brls::Box
     // has no way to give them back, so they are taken once for the app.
     inline static std::optional<std::array<std::uint32_t, 2>> slots;
     bool leaving = false;
+    bool blocked = false;
+    bool menuOpen = false;
+    bool rest     = false; // put the console in rest mode on leaving
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
 
     void show(chiharu::StreamEvent event)
@@ -111,11 +114,95 @@ class StreamView : public brls::Box
                 status->setText("Waking the console...");
                 return;
             case chiharu::StreamEvent::playing:
-                status->setText("Playing. Press + to leave.");
+                status->setText("L + R + L3 + R3 opens the menu.");
+                return;
+            case chiharu::StreamEvent::menu_requested:
+                openMenu();
                 return;
             default:
                 leave(endText(event));
         }
+    }
+
+    void openMenu()
+    {
+        if (menuOpen || leaving)
+            return;
+        menuOpen = true;
+        engine.pauseInput(true);
+        unblock();
+
+        // A list, not a dialog: borealis' dialog holds three buttons.
+        brls::Application::pushActivity(new brls::Activity(new StreamMenu(this)));
+    }
+
+    enum Choice
+    {
+        keep_playing,
+        ps_menu,
+        ps_home,
+        disconnect,
+        rest_mode,
+    };
+
+    // Runs once the menu is gone, so a choice that leaves pops the stream
+    // and not the menu.
+    void choose(int choice)
+    {
+        menuOpen = false;
+        switch (choice)
+        {
+            case rest_mode:
+                rest = true;
+                [[fallthrough]];
+            case disconnect:
+                leave({});
+                return;
+            default:
+                block();
+                engine.pauseInput(false);
+                if (choice == ps_menu || choice == ps_home)
+                    engine.pressPs(choice == ps_home);
+        }
+    }
+
+    // Dropdown only reports a picked row: B closes it without a word,
+    // which the destructor catches as "keep playing".
+    class StreamMenu : public brls::Dropdown
+    {
+      public:
+        explicit StreamMenu(StreamView* view)
+            : Dropdown(
+                  "Stream",
+                  { "Keep playing", "Show PS menu", "Show PS home", "Disconnect", "Rest mode" },
+                  [this](int) { picked = true; }, 0, [view](int choice) { view->choose(choice); })
+            , view(view)
+        {
+        }
+
+        ~StreamMenu() override
+        {
+            if (!picked)
+                view->choose(keep_playing);
+        }
+
+      private:
+        StreamView* view;
+        bool picked = false;
+    };
+
+    void block()
+    {
+        if (!blocked)
+            brls::Application::blockInputs();
+        blocked = true;
+    }
+
+    void unblock()
+    {
+        if (blocked)
+            brls::Application::unblockInputs();
+        blocked = false;
     }
 
     void leave(const std::string& message)
@@ -123,6 +210,7 @@ class StreamView : public brls::Box
         if (leaving)
             return;
         leaving = true;
+        unblock(); // the message after leaving needs the controller
         brls::Application::popActivity(brls::TransitionAnimation::NONE, [message] {
             if (!message.empty())
                 showMessage(message);

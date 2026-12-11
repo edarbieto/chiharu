@@ -84,6 +84,7 @@ enum class StreamEvent
     connecting,
     waking, // the console was in rest mode
     playing,
+    menu_requested, // L, R, L3 and R3 pressed together: show the stream menu
     // The last event of a stream is one of these:
     left, // by stopStream()
     finished, // the console ended it normally
@@ -153,8 +154,17 @@ class Engine
     // Starting a stream ends the one before.
     using StreamListener = std::function<void(StreamEvent)>;
     void startStream(const std::string& console_id, StreamListener listener);
-    // Leaves the console as it is and waits for the session to end.
-    void stopStream();
+    // Ends the stream and waits for the session to end. rest asks the
+    // console to enter rest mode first.
+    void stopStream(bool rest = false);
+
+    // While paused the console sees an idle controller: for UI shown over
+    // the stream, such as its menu.
+    void pauseInput(bool paused);
+
+    // Sends the PS button: a short press opens the console's control
+    // center, a held one its home screen.
+    void pressPs(bool held);
 
     // Draws the newest picture into the frame being rendered, before the
     // UI is drawn over it. Render thread only. False while there is none.

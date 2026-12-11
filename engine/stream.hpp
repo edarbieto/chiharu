@@ -6,6 +6,7 @@
 #pragma once
 
 #include "engine.hpp"
+#include "input.hpp"
 #include "video_decoder.hpp"
 #include "video_presenter.hpp"
 
@@ -24,8 +25,23 @@ class Stream final : public lc::media::MediaSink, public lc::play::SessionEvents
   public:
     explicit Stream(Engine::StreamListener listener);
 
-    // Ends the session, if any, and waits for it.
-    ~Stream() override;
+    ~Stream() override
+    {
+        end(false);
+    }
+
+    // Ends the session, if not ended yet, and waits for it.
+    void end(bool rest);
+
+    void pauseInput(bool paused)
+    {
+        input.pause(paused);
+    }
+
+    void pressPs(std::chrono::milliseconds hold)
+    {
+        input.pressPs(hold);
+    }
 
     void attach(std::shared_ptr<lc::play::Session> session);
 
@@ -56,7 +72,8 @@ class Stream final : public lc::media::MediaSink, public lc::play::SessionEvents
     std::mutex mutex;
     std::shared_ptr<lc::play::Session> session; // set right after start; guarded by mutex
     VideoPresenter presenter; // outlives the decoder, which feeds it
-    VideoDecoder decoder;     // last: its thread stops first
+    VideoDecoder decoder;
+    Input input; // last: its thread stops first
 };
 
 } // namespace chiharu::detail
