@@ -23,7 +23,9 @@ class Input
     using Send = std::function<void(const libchiaking::controllers::ControllerState&)>;
     using Menu = std::function<void()>;
 
-    Input(Send send, Menu menu);
+    // swapButtons maps A/B and X/Y by label (A is cross) rather than by
+    // position (B, at the bottom, is cross).
+    Input(Send send, Menu menu, bool swapButtons);
     ~Input();
 
     Input(const Input&)            = delete;
@@ -43,6 +45,7 @@ class Input
 
     Send send;
     Menu menu;
+    bool swapButtons;
     std::atomic<bool> paused{ false };
     std::atomic<int> psHold{ 0 }; // ms of a PS press not started yet
     std::jthread thread;

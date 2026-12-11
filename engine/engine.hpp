@@ -94,6 +94,19 @@ enum class StreamEvent
     failed,
 };
 
+// How streams are played; saved on the SD card. A change applies to the
+// next stream.
+struct Settings
+{
+    std::uint32_t height       = 720; // 360, 540, 720 or 1080
+    std::uint32_t fps          = 60; // 30 or 60
+    std::uint32_t bitrate_kbps = 0; // 0: picked for the resolution
+    bool hevc                  = false; // H.265 instead of H.264
+    bool swap_buttons          = false; // A/B and X/Y by label, not by position
+
+    bool operator==(const Settings&) const = default;
+};
+
 // Where the stream is drawn: the renderer's deko3d objects, lent for one
 // frame. The picture fills the framebuffer.
 struct VideoTarget
@@ -131,6 +144,11 @@ class Engine
     using NetworkListener = std::function<void(const NetworkState&)>;
     void startSearch(NetworkListener listener);
     void stopSearch();
+
+    Settings settings() const;
+    // False if it couldn't be written; it still applies until the app
+    // closes.
+    bool saveSettings(const Settings& settings);
 
     // The signed-in PSN account's online id, if any.
     std::optional<std::string> account() const;

@@ -24,7 +24,7 @@ namespace lc = libchiaking;
 class Stream final : public lc::media::MediaSink, public lc::play::SessionEvents
 {
   public:
-    explicit Stream(Engine::StreamListener listener);
+    Stream(Engine::StreamListener listener, bool swapButtons);
 
     ~Stream() override
     {

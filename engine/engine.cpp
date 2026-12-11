@@ -142,6 +142,19 @@ PairError toPairError(const lc::consoles::PairingFailure& failure)
     }
 }
 
+// Settings that don't make a valid request (a hand-edited file, say) fall
+// back to the core's default: 720p, 60 fps, 10 Mbps, H.264.
+lc::play::PictureRequest picture(const Settings& settings)
+{
+    // As chiaki-ng suggests for each resolution.
+    auto bitrate = settings.bitrate_kbps;
+    if (bitrate == 0)
+        bitrate = settings.height <= 360 ? 2000 : settings.height <= 540 ? 6000 : settings.height <= 720 ? 10000 : 15000;
+    auto codec = settings.hevc ? lc::media::VideoCodec::h265 : lc::media::VideoCodec::h264;
+    return lc::play::PictureRequest::create(settings.height, settings.fps, bitrate, codec)
+        .value_or(lc::play::PictureRequest{});
+}
+
 } // namespace
 
 struct Engine::Impl
@@ -160,6 +173,7 @@ struct Engine::Impl
     std::optional<lc::platform::StopSource> taskStop;
     std::jthread taskThread;
     std::unique_ptr<detail::Stream> stream;
+    Settings settings;
 
     explicit Impl(const std::string& data_dir)
         : services(data_dir, "chiharu", "engine",
@@ -229,7 +243,20 @@ std::expected<std::unique_ptr<Engine>, Engine::OpenError> Engine::open(const std
     // Nothing is sent to PSN here: saved tokens are renewed when used.
     if (!impl->core->users().welcome_back() || !impl->core->consoles().remember_saved())
         return std::unexpected(OpenError::storage);
+    // Unreadable settings aren't worth refusing to start over: defaults.
+    impl->settings = detail::readSettings(impl->services.storage()).value_or(Settings{});
     return std::unique_ptr<Engine>(new Engine(std::move(impl)));
+}
+
+Settings Engine::settings() const
+{
+    return impl->settings;
+}
+
+bool Engine::saveSettings(const Settings& settings)
+{
+    impl->settings = settings;
+    return detail::writeSettings(impl->services.storage(), settings);
 }
 
 void Engine::startSearch(NetworkListener listener)
@@ -355,11 +382,11 @@ void Engine::startStream(const std::string& console_id, StreamListener listener)
         return;
     }
 
-    // The core's defaults (720p, 60 fps, 10 Mbps, H.264), with stereo
-    // sound: what the Switch puts out, so nothing needs mixing down.
+    // Stereo sound: what the Switch puts out, so nothing needs mixing down.
     lc::play::Preferences preferences;
-    preferences.sound = *lc::play::SoundRequest::create(lc::play::SoundRequest::stereo);
-    auto stream  = std::make_unique<detail::Stream>(listener);
+    preferences.picture = picture(impl->settings);
+    preferences.sound   = *lc::play::SoundRequest::create(lc::play::SoundRequest::stereo);
+    auto stream         = std::make_unique<detail::Stream>(listener, impl->settings.swap_buttons);
     auto started = impl->core->play().start_on_console(user, console, preferences, *stream, *stream);
     if (!started)
     {

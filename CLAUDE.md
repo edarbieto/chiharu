@@ -78,6 +78,11 @@ Known latency sources on Switch, to keep in mind from day one:
   played through audren with a short capped queue: playback waits for
   two 10 ms packets after running dry, and drops past four queued, so
   delay can't build up.
+- **Settings are real and few:** resolution (360p-1080p), frame rate,
+  bitrate (Auto picks 2/6/10/15 Mbps by resolution), codec (H.264/H.265)
+  and swapping A/B and X/Y. Saved at once in the `chiharu/settings`
+  record; they apply to the next stream. Settings appear only once they
+  work: no placeholders.
 - **No UI sounds.** The borealis fork turned them off ("temporarily",
   2023) after crashes, and they would share audren with the stream;
   turning them on means patching borealis. Decided to leave them off.
@@ -175,6 +180,10 @@ Audio (same day): PS5 sends stereo 48 kHz in 10 ms Opus packets. Clean
 and in sync to the ear; per 5 s, ~500 packets played, 1-8 dropped and
 2-8 times run dry.
 
+Settings (same day): 360p30, 720p60 and 1080p60 H.265 at 30 Mbps all
+come as asked; 1080p H.265 decodes in ~3.1 ms a frame at a steady 60
+fps. Settings survive a restart; the A/B swap works.
+
 Gotcha: audren takes one of `num_voices` per voice channel; a stereo
 voice with `num_voices = 1` queues buffers that never play, with no
 error anywhere. Audio packets also carry an empty format: the real one
@@ -185,6 +194,16 @@ for both planes, whatever the size; deko3d picks taller blocks by
 default, which shows as a picture in squares. The presenter sets the tile
 size explicitly. (Luma is padded to a multiple of 32 rows: that is an
 alignment, not the block height.)
+
+## Pending
+
+- **Motion:** forward the controller's gyro and accelerometer to the
+  console as the DualSense's.
+- **Touchpad:** the whole touch screen is the whole touchpad (screen
+  corners map to touchpad corners); handheld only.
+- Rumble from the console.
+- Measure latency end to end; present each frame as soon as it is
+  decoded instead of at borealis' next frame.
 
 ## Testing on the Switch
 

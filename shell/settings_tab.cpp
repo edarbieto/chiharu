@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// Stream, controls and advanced values are not stored yet; the account is real.
+// Every change is saved at once and applies to the next stream.
 
 #include "tabs.hpp"
 
@@ -14,17 +14,50 @@ brls::Header* header(const std::string& title)
     return h;
 }
 
-brls::SelectorCell* selector(const std::string& title, std::vector<std::string> values, int selected)
+template <class T>
+struct Choice
 {
+    std::string label;
+    T value;
+};
+
+// Changes one setting, saves them all, and says so if the card refused.
+template <class Apply>
+void change(chiharu::Engine& engine, Apply apply)
+{
+    auto settings = engine.settings();
+    apply(settings);
+    if (!engine.saveSettings(settings))
+        showMessage("Couldn't save the settings to the SD card.\nThey apply until Chiharu closes.");
+}
+
+// A setting picked from a list. A saved value not in the list (edited by
+// hand) shows the first entry until changed.
+template <class T>
+brls::SelectorCell* selector(chiharu::Engine& engine, const std::string& title, std::vector<Choice<T>> choices,
+    T chiharu::Settings::*field)
+{
+    std::vector<std::string> labels;
+    int selected = 0;
+    for (std::size_t i = 0; i < choices.size(); ++i)
+    {
+        labels.push_back(choices[i].label);
+        if (choices[i].value == engine.settings().*field)
+            selected = static_cast<int>(i);
+    }
     auto* cell = new brls::SelectorCell();
-    cell->init(title, std::move(values), selected, [](int) {});
+    cell->init(title, std::move(labels), selected, [&engine, choices, field](int index) {
+        change(engine, [&](chiharu::Settings& settings) { settings.*field = choices[index].value; });
+    });
     return cell;
 }
 
-brls::BooleanCell* toggle(const std::string& title, bool on)
+brls::BooleanCell* toggle(chiharu::Engine& engine, const std::string& title, bool chiharu::Settings::*field)
 {
     auto* cell = new brls::BooleanCell();
-    cell->init(title, on, [](bool) {});
+    cell->init(title, engine.settings().*field, [&engine, field](bool on) {
+        change(engine, [&](chiharu::Settings& settings) { settings.*field = on; });
+    });
     return cell;
 }
 
@@ -41,14 +74,19 @@ brls::View* createSettingsTab(chiharu::Engine& engine)
     auto* frame = new brls::ScrollingFrame();
     auto* list  = addScrollingList(frame);
 
+    using chiharu::Settings;
     list->addView(header("Stream"));
-    list->addView(selector("Resolution", { "360p", "540p", "720p", "1080p" }, 2));
-    list->addView(selector("Frame rate", { "30 fps", "60 fps" }, 1));
-    list->addView(selector("Bitrate", { "Auto", "5 Mbps", "10 Mbps", "15 Mbps", "20 Mbps", "30 Mbps" }, 0));
+    list->addView(selector<std::uint32_t>(engine, "Resolution",
+        { { "360p", 360 }, { "540p", 540 }, { "720p", 720 }, { "1080p", 1080 } }, &Settings::height));
+    list->addView(selector<std::uint32_t>(engine, "Frame rate", { { "30 fps", 30 }, { "60 fps", 60 } }, &Settings::fps));
+    list->addView(selector<std::uint32_t>(engine, "Bitrate",
+        { { "Auto", 0 }, { "5 Mbps", 5000 }, { "10 Mbps", 10000 }, { "15 Mbps", 15000 }, { "20 Mbps", 20000 },
+            { "30 Mbps", 30000 } },
+        &Settings::bitrate_kbps));
+    list->addView(selector<bool>(engine, "Codec", { { "H.264", false }, { "H.265", true } }, &Settings::hevc));
 
     list->addView(header("Controls"));
-    list->addView(toggle("Swap A/B and X/Y", false));
-    list->addView(toggle("Motion controls", true));
+    list->addView(toggle(engine, "Swap A/B and X/Y", &Settings::swap_buttons));
 
     list->addView(header("Account"));
     auto* account = new brls::DetailCell();
@@ -71,9 +109,6 @@ brls::View* createSettingsTab(chiharu::Engine& engine)
         return true;
     });
     list->addView(account);
-
-    list->addView(header("Advanced"));
-    list->addView(toggle("Stream statistics overlay", false));
 
     return frame;
 }

@@ -50,9 +50,30 @@ std::int16_t axis(std::int32_t value)
     return static_cast<std::int16_t>(std::clamp(value, -32768, 32767));
 }
 
-ControllerState read(PadState& pad)
+// A with B, X with Y: the PlayStation face buttons then follow the labels.
+std::uint64_t swapped(std::uint64_t buttons)
+{
+    constexpr std::uint64_t pairs[][2] = {
+        { HidNpadButton_A, HidNpadButton_B },
+        { HidNpadButton_X, HidNpadButton_Y },
+    };
+    auto out = buttons;
+    for (const auto& [a, b] : pairs)
+    {
+        out &= ~(a | b);
+        if (buttons & a)
+            out |= b;
+        if (buttons & b)
+            out |= a;
+    }
+    return out;
+}
+
+ControllerState read(PadState& pad, bool swap)
 {
     auto buttons = padGetButtons(&pad);
+    if (swap)
+        buttons = swapped(buttons);
     auto left    = padGetStickPos(&pad, 0);
     auto right   = padGetStickPos(&pad, 1);
 
@@ -78,9 +99,10 @@ bool same(const ControllerState& a, const ControllerState& b)
 
 } // namespace
 
-Input::Input(Send send, Menu menu)
+Input::Input(Send send, Menu menu, bool swapButtons)
     : send(std::move(send))
     , menu(std::move(menu))
+    , swapButtons(swapButtons)
 {
     thread = std::jthread([this](std::stop_token stop) { run(stop); });
 }
@@ -117,7 +139,7 @@ void Input::run(std::stop_token stop)
     while (!stop.stop_requested())
     {
         padUpdate(&pad);
-        auto state = read(pad);
+        auto state = read(pad, swapButtons);
         if (paused)
         {
             held  = state.buttons;

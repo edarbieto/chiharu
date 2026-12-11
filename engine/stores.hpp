@@ -12,6 +12,8 @@
 
 #pragma once
 
+#include "engine.hpp"
+
 #include <libchiaking/chiaki_ng.hpp>
 
 #include <map>
@@ -79,6 +81,11 @@ class SavedUsers final : public lc::users::CredentialStore
     std::mutex mutex;
     std::optional<Rows> rows;
 };
+
+// The player's settings, in their own record. nullopt when the record
+// exists but can't be read.
+std::optional<Settings> readSettings(lc::platform::RecordStore& records);
+bool writeSettings(lc::platform::RecordStore& records, const Settings& settings);
 
 // Datacenter measurements are a cache the core can rebuild: memory only.
 class MemoryDatacenterStore final : public lc::play::DatacenterStore

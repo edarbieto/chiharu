@@ -34,6 +34,12 @@ const lc::platform::RecordName& consolesRecord()
     return name;
 }
 
+const lc::platform::RecordName& settingsRecord()
+{
+    static const auto name = *lc::platform::RecordName::parse("chiharu/settings");
+    return name;
+}
+
 const lc::platform::RecordName& usersRecord()
 {
     static const auto name = *lc::platform::RecordName::parse("chiharu/users");
@@ -645,6 +651,42 @@ auto SavedUsers::remove(lc::AccountId account) -> lc::Expected<void, Error>
         std::erase_if(next.signIns, [&](const auto& u) { return u.account == account; });
         std::erase_if(next.homeUsers, [&](const auto& u) { return u.account == account; });
     });
+}
+
+// ---- settings
+
+// Unknown keys are skipped, so a newer file still loads; a bad value keeps
+// the default.
+std::optional<Settings> readSettings(lc::platform::RecordStore& records)
+{
+    return readRecord<Settings>(records, settingsRecord(), [](std::string_view text) -> std::optional<Settings> {
+        Settings settings;
+        bool read = forEachRow(text, [&](std::string_view key, Fields& fields) {
+            if (key == "height")
+                settings.height = fields.number<std::uint32_t>().value_or(settings.height);
+            else if (key == "fps")
+                settings.fps = fields.number<std::uint32_t>().value_or(settings.fps);
+            else if (key == "bitrate")
+                settings.bitrate_kbps = fields.number<std::uint32_t>().value_or(settings.bitrate_kbps);
+            else if (key == "codec")
+                settings.hevc = fields.text() == "h265";
+            else if (key == "swap_buttons")
+                settings.swap_buttons = fields.number<int>().value_or(0) != 0;
+            return true;
+        });
+        return read ? std::optional(settings) : std::nullopt;
+    });
+}
+
+bool writeSettings(lc::platform::RecordStore& records, const Settings& settings)
+{
+    Writer out;
+    out.key("height").field(settings.height).end();
+    out.key("fps").field(settings.fps).end();
+    out.key("bitrate").field(settings.bitrate_kbps).end();
+    out.key("codec").field(settings.hevc ? "h265" : "h264").end();
+    out.key("swap_buttons").field(settings.swap_buttons ? 1 : 0).end();
+    return records.write_atomic(settingsRecord(), out.bytes()).has_value();
 }
 
 } // namespace chiharu::detail
