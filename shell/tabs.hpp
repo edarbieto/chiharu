@@ -6,6 +6,16 @@
 
 #include <functional>
 #include <memory>
+#include <string>
+#include <utility>
+
+// One of Chiharu's strings in the system's language (i18n/<locale>/
+// chiharu.json), English when it has none; {} marks are filled in order.
+template <class... Args>
+std::string tr(const std::string& key, Args&&... args)
+{
+    return brls::getStr("chiharu/" + key, std::forward<Args>(args)...);
+}
 
 brls::View* createConsolesTab(chiharu::Engine& engine);
 brls::View* createSettingsTab(chiharu::Engine& engine);
@@ -54,7 +64,7 @@ class TaskDialog : public brls::Box
         addView(status);
 
         dialog = new brls::Dialog(this);
-        dialog->addButton("Cancel", [] {});
+        dialog->addButton(tr("app/cancel"), [] {});
     }
 
     ~TaskDialog() override

@@ -20,19 +20,19 @@ std::string endText(chiharu::StreamEvent event)
     switch (event)
     {
         case chiharu::StreamEvent::console_in_use:
-            return "The console is in use by another device.";
+            return tr("stream/in_use");
         case chiharu::StreamEvent::not_paired:
-            return "This console is not paired with the signed-in account.";
+            return tr("stream/not_paired");
         case chiharu::StreamEvent::unreachable:
-            return "Could not reach the console.";
+            return tr("stream/unreachable");
         case chiharu::StreamEvent::busy:
-            return "The last connection is still closing. Try again in a moment.";
+            return tr("stream/busy");
         case chiharu::StreamEvent::sign_in_needed:
-            return "Playing away from home needs a PSN sign-in: Settings > Account.";
+            return tr("stream/sign_in_needed");
         case chiharu::StreamEvent::remote_play_disabled:
-            return "Remote Play is off on the console: Settings > System > Remote Play.";
+            return tr("stream/remote_play_off");
         case chiharu::StreamEvent::failed:
-            return "The stream failed.";
+            return tr("stream/failed");
         default:
             return {};
     }
@@ -50,8 +50,8 @@ class StreamView : public brls::Box
         setJustifyContent(brls::JustifyContent::CENTER);
 
         status = new brls::Label();
-        status->setText(chiharu::overInternet(console) ? "Connecting to " + console.name + " through PSN..."
-                                                        : "Connecting to " + console.name + "...");
+        status->setText(chiharu::overInternet(console) ? tr("stream/connecting_psn", console.name)
+                                                        : tr("stream/connecting", console.name));
         addView(status);
 
         // The controller belongs to the console while streaming: the engine
@@ -152,40 +152,39 @@ class StreamView : public brls::Box
         std::vector<Line> lines;
         char text[192];
 
+        auto number = [](float value, int decimals) { return fmt::format("{:.{}f}", value, decimals); };
         std::snprintf(text, sizeof text, "%ux%u · %u fps · %s · %.1f Mbps · %s", stats->width, stats->height, stats->fps,
-            stats->hevc ? "H.265" : "H.264", stats->mbps, stats->over_internet ? "through PSN" : "at home");
+            stats->hevc ? "H.265" : "H.264", stats->mbps,
+            (stats->over_internet ? tr("stats/through_psn") : tr("stats/at_home")).c_str());
         lines.push_back({ {}, text });
 
         if (stats->round_trip_ms)
         {
-            int used = std::snprintf(text, sizeof text, "round trip %.0f ms", *stats->round_trip_ms);
+            auto network = tr("stats/round_trip", number(*stats->round_trip_ms, 0));
             if (stats->round_trip_max_ms && *stats->round_trip_max_ms > *stats->round_trip_ms * 1.5f)
-                used += std::snprintf(text + used, sizeof text - used, " (max %.0f)", *stats->round_trip_max_ms);
+                network += " " + tr("stats/max", number(*stats->round_trip_max_ms, 0));
             if (stats->jitter_ms)
-                used += std::snprintf(text + used, sizeof text - used, " · jitter %.0f ms", *stats->jitter_ms);
+                network += " · " + tr("stats/jitter", number(*stats->jitter_ms, 0));
             if (stats->loss_percent)
-                std::snprintf(text + used, sizeof text - used, " · loss %.1f %%", *stats->loss_percent);
+                network += " · " + tr("stats/loss", number(*stats->loss_percent, 1));
             // Past these the stream is visibly late or patchy.
-            lines.push_back({ "Network", text, *stats->round_trip_ms > 100 || stats->loss_percent.value_or(0) > 2 });
+            lines.push_back({ tr("stats/network"), network,
+                *stats->round_trip_ms > 100 || stats->loss_percent.value_or(0) > 2 });
         }
         else
-            lines.push_back({ "Network", "not measured yet" });
+            lines.push_back({ tr("stats/network"), tr("stats/not_measured") });
 
-        std::snprintf(text, sizeof text, "%.0f of %u shown · %u dropped here", stats->fps_shown, stats->fps,
-            stats->dropped);
-        lines.push_back({ "Frames", text, stats->fps && stats->fps_shown < stats->fps * 0.9f });
+        lines.push_back({ tr("stats/frames"), tr("stats/shown", number(stats->fps_shown, 0), stats->fps, stats->dropped),
+            stats->fps && stats->fps_shown < stats->fps * 0.9f });
 
-        if (stats->fps_shown > 0)
-            std::snprintf(text, sizeof text, "%.0f ms: decode %.1f + wait for the screen %.1f",
-                stats->arrival_shown_ms, stats->decode_ms, stats->decoded_shown_ms);
-        else
-            std::snprintf(text, sizeof text, "no frames to time");
-        lines.push_back({ "This side", text });
+        lines.push_back({ tr("stats/this_side"),
+            stats->fps_shown > 0 ? tr("stats/times", number(stats->arrival_shown_ms, 0), number(stats->decode_ms, 1),
+                                       number(stats->decoded_shown_ms, 1))
+                                 : tr("stats/no_frames") });
 
         if (stats->stalled_ms >= 500)
         {
-            std::snprintf(text, sizeof text, "No new picture for %.1f s", stats->stalled_ms / 1000);
-            lines.push_back({ {}, text, true });
+            lines.push_back({ {}, tr("stats/stalled", number(stats->stalled_ms / 1000, 1)), true });
         }
 
         constexpr float size = 15, pad = 6;
@@ -232,16 +231,16 @@ class StreamView : public brls::Box
             case chiharu::StreamEvent::connecting:
                 return;
             case chiharu::StreamEvent::waking:
-                status->setText("Waking the console...");
+                status->setText(tr("stream/waking"));
                 return;
             case chiharu::StreamEvent::reaching:
-                status->setText("Reaching the console through PSN. This can take a minute...");
+                status->setText(tr("stream/reaching"));
                 return;
             case chiharu::StreamEvent::starting:
-                status->setText("Starting the stream...");
+                status->setText(tr("stream/starting"));
                 return;
             case chiharu::StreamEvent::playing:
-                status->setText("L + R + L3 + R3 opens the menu.");
+                status->setText(tr("stream/menu_hint"));
                 return;
             case chiharu::StreamEvent::menu_requested:
                 openMenu();
@@ -307,10 +306,10 @@ class StreamView : public brls::Box
       public:
         explicit StreamMenu(StreamView* view)
             : Dropdown(
-                  "Stream",
-                  { "Keep playing", "Show PS menu", "Show PS home",
-                      view->engine.settings().show_stats ? "Hide stream stats" : "Show stream stats", "Disconnect",
-                      "Rest mode" },
+                  tr("stream/menu_title"),
+                  { tr("stream/keep_playing"), tr("stream/ps_menu"), tr("stream/ps_home"),
+                      view->engine.settings().show_stats ? tr("stream/hide_stats") : tr("stream/show_stats"),
+                      tr("stream/disconnect"), tr("stream/rest_mode") },
                   [this](int) { picked = true; }, 0, [view](int choice) { view->choose(choice); })
             , view(view)
         {

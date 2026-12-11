@@ -88,6 +88,7 @@ target_compile_options(chiharu PRIVATE -Wall -Wextra -ffunction-sections -fdata-
 target_link_libraries(chiharu PRIVATE borealis chiharu_engine qrcodegen)
 # switch_wrapper.c redirects stdout to nxlink only when DEBUG is defined.
 target_compile_definitions(chiharu PRIVATE $<$<CONFIG:Debug>:DEBUG>)
+target_compile_definitions(chiharu PRIVATE CHIHARU_VERSION="${PROJECT_VERSION}")
 target_link_options(chiharu PRIVATE $<$<CONFIG:Debug>:-Wl,--wrap=svcOutputDebugString>)
 
 # romfs is assembled in the build tree: only the borealis assets the library
@@ -116,7 +117,14 @@ foreach (shader video_vsh:vert video_fsh:frag)
 endforeach ()
 
 add_custom_target(chiharu.nro ALL DEPENDS chiharu ${VIDEO_SHADERS}
-    COMMAND ${CMAKE_COMMAND} -E copy_directory ${BOREALIS_RES}/i18n ${ROMFS_DIR}/i18n
+    # Strings: borealis' own English hints, then ours (with hints for the
+    # other languages). The Switch reports Latin American Spanish as
+    # es-419 and Spain's as es: both get the same Spanish.
+    COMMAND ${CMAKE_COMMAND} -E rm -rf ${ROMFS_DIR}/i18n
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${ROMFS_DIR}/i18n/en-US
+    COMMAND ${CMAKE_COMMAND} -E copy ${BOREALIS_RES}/i18n/en-US/hints.json ${ROMFS_DIR}/i18n/en-US/hints.json
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/i18n ${ROMFS_DIR}/i18n
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/i18n/es ${ROMFS_DIR}/i18n/es-419
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${BOREALIS_RES}/img/sys ${ROMFS_DIR}/img/sys
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${BOREALIS_RES}/material ${ROMFS_DIR}/material
     COMMAND ${NX_NACPTOOL_EXE} --create Chiharu chiharu ${PROJECT_VERSION} chiharu.nacp

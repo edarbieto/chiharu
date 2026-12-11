@@ -16,24 +16,25 @@ std::string detailText(const chiharu::ConsoleInfo& console)
 {
     std::string text = console.generation == chiharu::Generation::ps5 ? "PS5 · " : "PS4 · ";
     if (chiharu::overInternet(console))
-        return text + "Away, through PSN";
+        return text + tr("consoles/away");
     switch (console.presence)
     {
         case chiharu::Presence::ready:
-            text += "Ready";
+            text += tr("consoles/ready");
             break;
         case chiharu::Presence::standby:
-            text += "Standby";
+            text += tr("consoles/standby");
             break;
         case chiharu::Presence::not_nearby:
-            text += "Not nearby";
+            text += tr("consoles/not_nearby");
             break;
         case chiharu::Presence::unknown:
-            text += "Unknown";
+            // A paired console not heard from yet: the search has just begun.
+            text += console.paired ? tr("consoles/looking") : tr("consoles/unknown");
             break;
     }
     if (!console.paired)
-        text += ", not registered";
+        text += ", " + tr("consoles/not_paired");
     if (console.ping_ms)
         text += " · " + std::to_string(std::max(1, static_cast<int>(*console.ping_ms + 0.5f))) + " ms";
     return text;
@@ -44,13 +45,13 @@ std::string addressErrorText(chiharu::AddressError error)
     switch (error)
     {
         case chiharu::AddressError::invalid:
-            return "That is not an IPv4 address, such as 192.168.1.20.";
+            return tr("consoles/address_invalid");
         case chiharu::AddressError::too_many:
-            return "There are too many addresses. Remove one first.";
+            return tr("consoles/address_too_many");
         case chiharu::AddressError::not_saved:
             break;
     }
-    return "The address could not be saved to the SD card.";
+    return tr("consoles/address_not_saved");
 }
 
 std::string pairErrorText(chiharu::PairError error)
@@ -58,25 +59,25 @@ std::string pairErrorText(chiharu::PairError error)
     switch (error)
     {
         case chiharu::PairError::bad_pin:
-            return "The PIN has eight digits.";
+            return tr("consoles/pair_bad_pin");
         case chiharu::PairError::not_signed_in:
-            return "Sign in to PSN first: Settings > Account.";
+            return tr("consoles/pair_not_signed_in");
         case chiharu::PairError::unknown_console:
-            return "The console is no longer on the list. Search again.";
+            return tr("consoles/pair_unknown_console");
         case chiharu::PairError::refused:
-            return "The console refused. Check the PIN and that it is still on screen.";
+            return tr("consoles/pair_refused");
         case chiharu::PairError::unreachable:
-            return "Could not reach the console.";
+            return tr("consoles/pair_unreachable");
         case chiharu::PairError::timed_out:
-            return "The console did not answer in time.";
+            return tr("consoles/pair_timed_out");
         case chiharu::PairError::cancelled:
             return {};
         case chiharu::PairError::not_saved:
-            return "Paired, but it could not be saved to the SD card.";
+            return tr("consoles/pair_not_saved");
         case chiharu::PairError::failed:
             break;
     }
-    return "Pairing failed.";
+    return tr("consoles/pair_failed");
 }
 
 class PairDialog : public TaskDialog
@@ -85,7 +86,7 @@ class PairDialog : public TaskDialog
     using Paired = std::function<void(const chiharu::ConsoleInfo&)>;
 
     PairDialog(chiharu::Engine& engine, const chiharu::ConsoleInfo& console, const std::string& pin, Paired paired)
-        : TaskDialog(engine, "Pairing with " + console.name + "...")
+        : TaskDialog(engine, tr("consoles/pairing", console.name))
     {
         engine.startPairing(console.id, pin,
             [this, paired = std::move(paired)](std::expected<chiharu::ConsoleInfo, chiharu::PairError> result) {
@@ -107,14 +108,14 @@ class ConsolesTab : public brls::ScrollingFrame
     {
         list   = addScrollingList(this);
         header = new brls::Header();
-        header->setTitle("Consoles");
-        header->setSubtitle("Searching...");
+        header->setTitle(tr("consoles/title"));
+        header->setSubtitle(tr("consoles/searching"));
         list->addView(header);
 
         // For a console the search doesn't find: on another subnet, say.
         // Rows go above it.
         addCell = new brls::DetailCell();
-        addCell->setText("Add a console by address");
+        addCell->setText(tr("consoles/add"));
         addCell->registerClickAction([this](brls::View*) {
             askAddress();
             return true;
@@ -124,10 +125,9 @@ class ConsolesTab : public brls::ScrollingFrame
 
         // Asks the network again at once, for a console just turned on.
         // Rows stay: borealis doesn't move the focus off a removed view.
-        registerAction("Refresh", brls::BUTTON_Y, [this](brls::View*) {
+        registerAction(tr("consoles/refresh"), brls::BUTTON_Y, [this](brls::View*) {
             this->engine.stopSearch();
-            header->setSubtitle("Searching...");
-            header->getView("brls/header/subtitle")->setVisibility(brls::Visibility::VISIBLE);
+            setSubtitle(tr("consoles/searching"));
             search();
             return true;
         });
@@ -182,9 +182,9 @@ class ConsolesTab : public brls::ScrollingFrame
 
     void allowRemoving(brls::DetailCell* cell, const std::string& address)
     {
-        cell->registerAction("Remove address", brls::BUTTON_X, [this, address](brls::View*) {
+        cell->registerAction(tr("consoles/remove"), brls::BUTTON_X, [this, address](brls::View*) {
             if (!engine.removeAddress(address))
-                showMessage("The address could not be removed from the SD card.");
+                showMessage(tr("consoles/address_not_removed"));
             return true;
         });
     }
@@ -205,6 +205,7 @@ class ConsolesTab : public brls::ScrollingFrame
         cell->setText(chiharu::overInternet(console) || console.host.empty() ? console.name
                                                                                : console.name + "  " + console.host);
         cell->setDetailText(detailText(console));
+        cell->updateActionHint(brls::BUTTON_A, console.paired ? tr("consoles/play") : tr("consoles/pair"));
         if (console.added_by_hand)
             allowRemoving(cell, console.host);
         else
@@ -223,12 +224,12 @@ class ConsolesTab : public brls::ScrollingFrame
             {
                 cell = newCell();
                 cell->setText(address);
-                cell->setDetailText("No answer");
+                cell->setDetailText(tr("consoles/no_answer"));
                 cell->registerClickAction([](brls::View*) {
-                    showMessage("No console answers at this address. Check that it is on, or in rest mode with "
-                                "\"Stay connected to the internet\" on.");
+                    showMessage(tr("consoles/silent_help"));
                     return true;
                 });
+                cell->updateActionHint(brls::BUTTON_A, tr("consoles/details"));
                 allowRemoving(cell, address);
             }
             cell->setVisibility(brls::Visibility::VISIBLE);
@@ -244,15 +245,22 @@ class ConsolesTab : public brls::ScrollingFrame
                 if (auto added = engine.addAddress(address); !added)
                     showMessage(addressErrorText(added.error()));
             },
-            "Console address", "Its IPv4 address, such as 192.168.1.20. Shown on the console in Settings > Network.",
+            tr("consoles/address_title"), tr("consoles/address_help"),
             15);
     }
 
     void open(const chiharu::ConsoleInfo& console)
     {
+        // Paired, not heard from yet: whether it is home or away isn't
+        // known, and that decides the route.
+        if (console.paired && console.presence == chiharu::Presence::unknown)
+        {
+            showMessage(tr("consoles/still_looking"));
+            return;
+        }
         if (chiharu::overInternet(console) && !engine.account())
         {
-            showMessage("Playing away from home goes through PSN: sign in first, in Settings > Account.");
+            showMessage(tr("consoles/away_needs_sign_in"));
             return;
         }
         if (console.paired)
@@ -277,22 +285,35 @@ class ConsolesTab : public brls::ScrollingFrame
                         update(paired);
                 }))->open();
             },
-            "PIN shown on the console", "PS5: Settings > System > Remote Play > Pair Device", 8);
+            tr("consoles/pin_title"), tr("consoles/pin_help"), 8);
+    }
+
+    // Not setSubtitle(""): borealis measures an empty label as wide as the
+    // space it is offered, which squeezes the title into an ellipsis.
+    // Hiding it takes it out of the layout.
+    void setSubtitle(const std::string& text)
+    {
+        auto* subtitle = header->getView("brls/header/subtitle");
+        if (text.empty())
+        {
+            subtitle->setVisibility(brls::Visibility::GONE);
+            return;
+        }
+        header->setSubtitle(text);
+        subtitle->setVisibility(brls::Visibility::VISIBLE);
     }
 
     void show(const chiharu::NetworkState& state)
     {
+        bool anyHere = std::ranges::any_of(state.consoles, [](const auto& c) {
+            return c.presence == chiharu::Presence::ready || c.presence == chiharu::Presence::standby;
+        });
         if (state.failed)
-            header->setSubtitle("Search failed");
+            setSubtitle(tr("consoles/search_failed"));
         else if (!state.network_available)
-            header->setSubtitle("No network");
-        else if (std::ranges::none_of(state.consoles, [](const auto& c) { return !chiharu::overInternet(c); }))
-            header->setSubtitle("Searching...");
+            setSubtitle(tr("consoles/no_network"));
         else
-            // Not setSubtitle(""): borealis measures an empty label as wide
-            // as the space it is offered, which squeezes the title into an
-            // ellipsis. Hiding it takes it out of the layout.
-            header->getView("brls/header/subtitle")->setVisibility(brls::Visibility::GONE);
+            setSubtitle(anyHere ? "" : tr("consoles/searching"));
 
         for (const auto& console : state.consoles)
             update(console);

@@ -147,6 +147,20 @@ Known latency sources on Switch, to keep in mind from day one:
   and swapping A/B and X/Y. Saved at once in the `chiharu/settings`
   record; they apply to the next stream. Settings appear only once they
   work: no placeholders.
+- **Languages: English and Spanish for now; German, French and Italian
+  next.** Strings live in `i18n/<locale>/chiharu.json` (borealis' i18n,
+  read through `tr()` in the shell), plus `hints.json` for borealis' own
+  button hints. English is the fallback. The Switch reports Latin
+  American Spanish as `es-419` and Spain's as `es`: one Spanish, copied to
+  both when the romfs is assembled. A new language is a folder with those
+  two files, and the same keys as English.
+- **The console list shows paired consoles at once** as "Looking for
+  it..." and A on them waits until the search has placed them (home or
+  away): that decides the route. A's hint says what it does (Play, Pair,
+  Details).
+- **Settings explain playing away** (what to turn on on the console,
+  what to expect) and **show the version and licences**. FFmpeg comes
+  built GPLv3-or-later (native-deps' configure), which the AGPLv3 allows.
 - **No UI sounds.** The borealis fork turned them off ("temporarily",
   2023) after crashes, and they would share audren with the stream;
   turning them on means patching borealis. Decided to leave them off.
@@ -303,7 +317,7 @@ alignment, not the block height.)
 
 ## Pending
 
-Nothing open.
+- German, French and Italian strings (`i18n/de`, `fr`, `it`).
 
 ## Testing on the Switch
 

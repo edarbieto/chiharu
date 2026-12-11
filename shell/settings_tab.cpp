@@ -28,7 +28,7 @@ void change(chiharu::Engine& engine, Apply apply)
     auto settings = engine.settings();
     apply(settings);
     if (!engine.saveSettings(settings))
-        showMessage("Couldn't save the settings to the SD card.\nThey apply until Chiharu closes.");
+        showMessage(tr("settings/not_saved"));
 }
 
 // A setting picked from a list. A saved value not in the list (edited by
@@ -61,12 +61,27 @@ brls::BooleanCell* toggle(chiharu::Engine& engine, const std::string& title, boo
     return cell;
 }
 
+// A row that shows a value, or opens a longer text when there is one.
+brls::DetailCell* textCell(const std::string& title, const std::string& detail, const std::string& text)
+{
+    auto* cell = new brls::DetailCell();
+    cell->setText(title);
+    if (!detail.empty())
+        cell->setDetailText(detail);
+    if (!text.empty())
+        cell->registerClickAction([text](brls::View*) {
+            showMessage(text);
+            return true;
+        });
+    return cell;
+}
+
 } // namespace
 
 static void showAccount(brls::DetailCell* cell, chiharu::Engine& engine)
 {
     auto account = engine.account();
-    cell->setDetailText(account ? *account : "Not signed in");
+    cell->setDetailText(account ? *account : tr("settings/not_signed_in"));
 }
 
 brls::View* createSettingsTab(chiharu::Engine& engine)
@@ -75,34 +90,36 @@ brls::View* createSettingsTab(chiharu::Engine& engine)
     auto* list  = addScrollingList(frame);
 
     using chiharu::Settings;
-    list->addView(header("Stream"));
-    list->addView(selector<std::uint32_t>(engine, "Resolution",
+    list->addView(header(tr("settings/stream")));
+    list->addView(selector<std::uint32_t>(engine, tr("settings/resolution"),
         { { "360p", 360 }, { "540p", 540 }, { "720p", 720 }, { "1080p", 1080 } }, &Settings::height));
-    list->addView(selector<std::uint32_t>(engine, "Frame rate", { { "30 fps", 30 }, { "60 fps", 60 } }, &Settings::fps));
-    list->addView(selector<std::uint32_t>(engine, "Bitrate",
-        { { "Auto", 0 }, { "5 Mbps", 5000 }, { "10 Mbps", 10000 }, { "15 Mbps", 15000 }, { "20 Mbps", 20000 },
+    list->addView(selector<std::uint32_t>(engine, tr("settings/frame_rate"), { { "30 fps", 30 }, { "60 fps", 60 } }, &Settings::fps));
+    list->addView(selector<std::uint32_t>(engine, tr("settings/bitrate"),
+        { { tr("settings/auto"), 0 }, { "5 Mbps", 5000 }, { "10 Mbps", 10000 }, { "15 Mbps", 15000 }, { "20 Mbps", 20000 },
             { "30 Mbps", 30000 } },
         &Settings::bitrate_kbps));
-    list->addView(selector<bool>(engine, "Codec", { { "H.264", false }, { "H.265", true } }, &Settings::hevc));
-    list->addView(toggle(engine, "Frame pacing", &Settings::frame_pacing));
+    list->addView(selector<bool>(engine, tr("settings/codec"), { { "H.264", false }, { "H.265", true } }, &Settings::hevc));
+    list->addView(toggle(engine, tr("settings/frame_pacing"), &Settings::frame_pacing));
 
     // Through PSN the network, not the Switch, sets the limits.
-    list->addView(header("Away from home"));
-    list->addView(selector<std::uint32_t>(engine, "Resolution",
+    list->addView(header(tr("settings/away")));
+    list->addView(selector<std::uint32_t>(engine, tr("settings/resolution"),
         { { "360p", 360 }, { "540p", 540 }, { "720p", 720 }, { "1080p", 1080 } }, &Settings::away_height));
-    list->addView(selector<std::uint32_t>(engine, "Bitrate",
+    list->addView(selector<std::uint32_t>(engine, tr("settings/bitrate"),
         { { "2 Mbps", 2000 }, { "3 Mbps", 3000 }, { "5 Mbps", 5000 }, { "8 Mbps", 8000 }, { "10 Mbps", 10000 },
             { "15 Mbps", 15000 } },
         &Settings::away_bitrate_kbps));
+    list->addView(textCell(tr("settings/away_help"), "", tr("settings/away_help_text")));
 
-    list->addView(header("Controls"));
-    list->addView(toggle(engine, "Swap A/B and X/Y", &Settings::swap_buttons));
-    list->addView(selector<std::uint32_t>(engine, "Vibration",
-        { { "Off", 0 }, { "Low", 1 }, { "Mid", 2 }, { "High", 3 } }, &Settings::vibration));
+    list->addView(header(tr("settings/controls")));
+    list->addView(toggle(engine, tr("settings/swap_buttons"), &Settings::swap_buttons));
+    list->addView(selector<std::uint32_t>(engine, tr("settings/vibration"),
+        { { tr("settings/off"), 0 }, { tr("settings/low"), 1 }, { tr("settings/mid"), 2 }, { tr("settings/high"), 3 } },
+        &Settings::vibration));
 
-    list->addView(header("Account"));
+    list->addView(header(tr("settings/account")));
     auto* account = new brls::DetailCell();
-    account->setText("PSN account");
+    account->setText(tr("settings/psn_account"));
     showAccount(account, engine);
     // The cell outlives both dialogs: they are modal over this tab.
     account->registerClickAction([account, &engine](brls::View*) {
@@ -111,9 +128,9 @@ brls::View* createSettingsTab(chiharu::Engine& engine)
             openSignIn(engine, [account, &engine] { showAccount(account, engine); });
             return true;
         }
-        auto* dialog = new brls::Dialog("Sign out of " + *engine.account() + "?\nPaired consoles stay paired.");
-        dialog->addButton("Cancel", [] {});
-        dialog->addButton("Sign out", [account, &engine] {
+        auto* dialog = new brls::Dialog(tr("settings/sign_out_question", *engine.account()));
+        dialog->addButton(tr("app/cancel"), [] {});
+        dialog->addButton(tr("settings/sign_out"), [account, &engine] {
             engine.signOut();
             showAccount(account, engine);
         });
@@ -121,6 +138,10 @@ brls::View* createSettingsTab(chiharu::Engine& engine)
         return true;
     });
     list->addView(account);
+
+    list->addView(header(tr("settings/about")));
+    list->addView(textCell(tr("settings/version"), CHIHARU_VERSION, {}));
+    list->addView(textCell(tr("settings/licenses"), "", tr("settings/licenses_text")));
 
     return frame;
 }

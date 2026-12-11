@@ -63,7 +63,7 @@ class SignInDialog : public TaskDialog
 {
   public:
     SignInDialog(chiharu::Engine& engine, std::function<void()> signedIn)
-        : TaskDialog(engine, "Preparing sign-in...")
+        : TaskDialog(engine, tr("account/preparing"))
     {
         qr = new QrCode(320);
         qr->setMarginTop(20);
@@ -84,14 +84,14 @@ class SignInDialog : public TaskDialog
         switch (prompt.step)
         {
             case chiharu::SignInStep::preparing:
-                status->setText("Preparing sign-in...");
+                status->setText(tr("account/preparing"));
                 break;
             case chiharu::SignInStep::awaiting_approval:
-                status->setText("Scan with your phone and sign in to PSN.\nThe phone will show the code " + prompt.code + ".");
+                status->setText(tr("account/scan", prompt.code));
                 qr->setText(prompt.url);
                 break;
             case chiharu::SignInStep::signing_in:
-                status->setText("Signing in...");
+                status->setText(tr("account/signing_in"));
                 qr->setVisibility(brls::Visibility::GONE);
                 break;
         }
@@ -110,16 +110,16 @@ class SignInDialog : public TaskDialog
             case chiharu::SignInError::cancelled:
                 return; // the dialog is already closing
             case chiharu::SignInError::declined:
-                message = "Sign-in was declined on the phone.";
+                message = tr("account/declined");
                 break;
             case chiharu::SignInError::expired:
-                message = "The sign-in codes expired. Try again.";
+                message = tr("account/expired");
                 break;
             case chiharu::SignInError::network:
-                message = "Could not reach PSN. Check the connection.";
+                message = tr("account/network");
                 break;
             case chiharu::SignInError::failed:
-                message = "Sign-in failed.";
+                message = tr("account/failed");
                 break;
         }
         finish([message] { showMessage(message); });
@@ -136,6 +136,6 @@ void openSignIn(chiharu::Engine& engine, std::function<void()> signedIn)
 void showMessage(const std::string& text)
 {
     auto* dialog = new brls::Dialog(text);
-    dialog->addButton("OK", [] {});
+    dialog->addButton(tr("app/ok"), [] {});
     dialog->open();
 }

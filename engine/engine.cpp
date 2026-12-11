@@ -123,6 +123,13 @@ class NetworkReport final : public lc::consoles::NetworkWatcher
     {
     }
 
+    // The saved consoles, before the search has seen anything.
+    void start()
+    {
+        std::scoped_lock lock(mutex);
+        publish();
+    }
+
     void on_view(const lc::consoles::NetworkView& view) override
     {
         std::scoped_lock lock(mutex);
@@ -169,6 +176,8 @@ class NetworkReport final : public lc::consoles::NetworkWatcher
     void publish()
     {
         NetworkState state{ {}, {}, available, false };
+        if (!seen) // no view yet: only the saved consoles are known
+            state.network_available = true;
         auto handAdded = [&](const std::string& host) { return std::ranges::contains(addresses, host); };
         auto shown     = [&](const std::string& id) {
             return std::ranges::any_of(state.consoles, [&](const auto& c) { return c.id == id; });
@@ -182,12 +191,13 @@ class NetworkReport final : public lc::consoles::NetworkWatcher
             state.consoles.push_back(std::move(info));
         }
         // Paired consoles that don't answer here can still be played
-        // through PSN.
+        // through PSN. Until the ones at home have had time to answer,
+        // they are listed as not heard from yet.
         for (const auto& console : known.everything())
-            if (awayKnown && console->is_paired() && !shown(console->hardware_id().text()))
+            if (console->is_paired() && !shown(console->hardware_id().text()))
             {
                 auto info          = toInfo(*console);
-                info.presence      = Presence::not_nearby;
+                info.presence      = awayKnown ? Presence::not_nearby : Presence::unknown;
                 info.added_by_hand = handAdded(info.host);
                 state.consoles.push_back(std::move(info));
             }
@@ -458,6 +468,7 @@ void Engine::startSearch(NetworkListener listener)
 
     impl->searchListener = listener;
     impl->report = std::make_unique<NetworkReport>(impl->core->consoles(), std::move(addresses), std::move(listener));
+    impl->report->start();
     impl->searchStop.emplace();
     impl->searchThread = std::jthread([this, ranges = std::move(ranges), token = impl->searchStop->token()] {
         if (!impl->core->consoles().find_on_my_network(ranges, *impl->report, token))
