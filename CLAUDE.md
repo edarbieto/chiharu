@@ -70,7 +70,17 @@ Known latency sources on Switch, to keep in mind from day one:
   controller. The PS button lives there because the Switch has no button
   to spare: Home never reaches an app (it can only be blocked), and of
   Capture only short presses are reported, without their length.
-  Capture keeps taking screenshots. Games don't read PS anyway.
+  Capture keeps taking screenshots. Games don't read PS anyway. Buttons
+  still held when the menu closes reach the console only once released
+  and pressed again (A picking an item isn't sent as circle).
+- **Stream audio: stereo requested from the console**, Opus decoded by
+  the core's decoder on the session thread (cheap, saves a hand-off) and
+  played through audren with a short capped queue: playback waits for
+  two 10 ms packets after running dry, and drops past four queued, so
+  delay can't build up.
+- **No UI sounds.** The borealis fork turned them off ("temporarily",
+  2023) after crashes, and they would share audren with the stream;
+  turning them on means patching borealis. Decided to leave them off.
 - **Layers, dependencies only point down:**
 
   ```
@@ -160,6 +170,15 @@ queue and frame.
 Controller input (same day): read every 2 ms on its own thread, sent only
 on change. All buttons and sticks respond with no noticeable lag; the
 stream menu, PS short/held and rest mode work.
+
+Audio (same day): PS5 sends stereo 48 kHz in 10 ms Opus packets. Clean
+and in sync to the ear; per 5 s, ~500 packets played, 1-8 dropped and
+2-8 times run dry.
+
+Gotcha: audren takes one of `num_voices` per voice channel; a stereo
+voice with `num_voices = 1` queues buffers that never play, with no
+error anywhere. Audio packets also carry an empty format: the real one
+comes in the stream's description.
 
 Gotcha: nvdec surfaces are block linear with blocks 2 GOBs (16 rows) high
 for both planes, whatever the size; deko3d picks taller blocks by

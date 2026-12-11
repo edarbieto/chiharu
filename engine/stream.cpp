@@ -86,6 +86,7 @@ void Stream::attach(std::shared_ptr<lc::play::Session> started)
 
 void Stream::on_stream_description(const lc::media::StreamDescription& description)
 {
+    audio.describe(description.audio);
     if (description.picture)
         std::fprintf(stderr, "stream: %ux%u at %u fps, %u kbps, codec %d\n", description.picture->width,
             description.picture->height, description.picture->max_fps, description.picture->bitrate_kbps,

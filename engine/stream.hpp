@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "audio.hpp"
 #include "engine.hpp"
 #include "input.hpp"
 #include "video_decoder.hpp"
@@ -53,9 +54,9 @@ class Stream final : public lc::media::MediaSink, public lc::play::SessionEvents
     void on_stream_description(const lc::media::StreamDescription& description) override;
     lc::media::VideoResult on_video(const lc::media::VideoUnit& unit) override;
     void on_video_gap() override {}
-    lc::media::AudioResult on_audio(const lc::media::AudioUnit&) override
+    lc::media::AudioResult on_audio(const lc::media::AudioUnit& unit) override
     {
-        return {}; // audio comes later
+        return audio.play(unit);
     }
     void on_feedback(const lc::controllers::ControllerFeedback&) override {}
     std::string_view decoder_name() const override
@@ -73,6 +74,7 @@ class Stream final : public lc::media::MediaSink, public lc::play::SessionEvents
     std::shared_ptr<lc::play::Session> session; // set right after start; guarded by mutex
     VideoPresenter presenter; // outlives the decoder, which feeds it
     VideoDecoder decoder;
+    Audio audio;
     Input input; // last: its thread stops first
 };
 

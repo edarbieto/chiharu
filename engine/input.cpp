@@ -110,11 +110,21 @@ void Input::run(std::stop_token stop)
     std::optional<ControllerState> last;
     std::optional<Clock::time_point> psUntil;
     bool comboHeld = false;
+    // Buttons still down from UI use (A that picked a menu item, say):
+    // the console only sees them after they are let go and pressed again.
+    std::uint32_t held = 0;
 
     while (!stop.stop_requested())
     {
         padUpdate(&pad);
-        auto state = paused ? ControllerState{} : read(pad);
+        auto state = read(pad);
+        if (paused)
+        {
+            held  = state.buttons;
+            state = {};
+        }
+        held &= state.buttons;
+        state.buttons &= ~held;
 
         auto now = Clock::now();
         if (psUntil && now >= *psUntil)

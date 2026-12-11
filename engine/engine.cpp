@@ -355,8 +355,10 @@ void Engine::startStream(const std::string& console_id, StreamListener listener)
         return;
     }
 
-    // The core's defaults: 720p, 60 fps, 10 Mbps, H.264.
+    // The core's defaults (720p, 60 fps, 10 Mbps, H.264), with stereo
+    // sound: what the Switch puts out, so nothing needs mixing down.
     lc::play::Preferences preferences;
+    preferences.sound = *lc::play::SoundRequest::create(lc::play::SoundRequest::stereo);
     auto stream  = std::make_unique<detail::Stream>(listener);
     auto started = impl->core->play().start_on_console(user, console, preferences, *stream, *stream);
     if (!started)

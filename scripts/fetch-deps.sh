@@ -28,10 +28,12 @@ mkdir -p "${dest}"
 tar -xzf "${tmp}/build.tar.gz" -C "${dest}"
 (cd "${dest}" && sha256sum -c --quiet SHA256SUMS)
 
-# The .pc files carry the build machine's prefix; point them here.
+# The .pc files carry the build machine's paths (prefix, libdir, flags);
+# point them all here.
 for pc in "${dest}"/*/lib/pkgconfig/*.pc; do
     lib=$(basename "$(dirname "$(dirname "$(dirname "${pc}")")")")
-    sed -i "s|^prefix=.*|prefix=${dest}/${lib}|" "${pc}"
+    sed -i -e "s|^prefix=.*|prefix=${dest}/${lib}|" \
+        -e "s|/[^ =]*/pool/|${dest}/|g" "${pc}"
 done
 
 echo "${RELEASE}" > "${dest}/RELEASE"
