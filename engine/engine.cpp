@@ -416,7 +416,7 @@ void Engine::startStream(const std::string& console_id, StreamListener listener)
     lc::play::Preferences preferences;
     preferences.picture = picture(impl->settings);
     preferences.sound   = *lc::play::SoundRequest::create(lc::play::SoundRequest::stereo);
-    auto stream         = std::make_unique<detail::Stream>(listener, impl->settings.swap_buttons);
+    auto stream         = std::make_unique<detail::Stream>(listener, impl->settings);
     auto started = impl->core->play().start_on_console(user, console, preferences, *stream, *stream);
     if (!started)
     {

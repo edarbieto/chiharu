@@ -87,6 +87,8 @@ brls::View* createSettingsTab(chiharu::Engine& engine)
 
     list->addView(header("Controls"));
     list->addView(toggle(engine, "Swap A/B and X/Y", &Settings::swap_buttons));
+    list->addView(selector<std::uint32_t>(engine, "Vibration",
+        { { "Off", 0 }, { "Low", 1 }, { "Mid", 2 }, { "High", 3 } }, &Settings::vibration));
 
     list->addView(header("Account"));
     auto* account = new brls::DetailCell();

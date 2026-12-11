@@ -12,10 +12,13 @@
 #include <atomic>
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <thread>
 
 namespace chiharu::detail
 {
+
+class Vibration;
 
 class Input
 {
@@ -25,9 +28,8 @@ class Input
     using Send = std::function<void(const libchiaking::controllers::ControllerState&)>;
     using Menu = std::function<void()>;
 
-    // swapButtons maps A/B and X/Y by label (A is cross) rather than by
-    // position (B, at the bottom, is cross).
-    Input(Send send, Menu menu, bool swapButtons);
+    // Uses the settings' button swap and vibration.
+    Input(Send send, Menu menu, const Settings& settings);
     ~Input();
 
     Input(const Input&)            = delete;
@@ -36,6 +38,10 @@ class Input
     // While paused the console sees an idle controller, so the UI can use
     // the controller without the console reacting.
     void pause(bool paused);
+
+    // Rumble and haptics from the console, played on the Switch's HD
+    // rumble. Called on the session's thread; never blocks for long.
+    void feedback(const libchiaking::controllers::ControllerFeedback& feedback);
 
     // Presses PS for the given time, on top of the controller. The Switch
     // has no button to spare for it: Home and the length of a Capture press
@@ -54,6 +60,7 @@ class Input
     Send send;
     Menu menu;
     bool swapButtons;
+    std::unique_ptr<Vibration> vibration; // null when turned off
     std::atomic<bool> paused{ false };
     std::atomic<int> psHold{ 0 }; // ms of a PS press not started yet
     std::atomic<std::chrono::steady_clock::rep> touchedAt{ 0 };

@@ -114,6 +114,7 @@ struct Settings
     std::uint32_t bitrate_kbps = 0; // 0: picked for the resolution
     bool hevc                  = false; // H.265 instead of H.264
     bool swap_buttons          = false; // A/B and X/Y by label, not by position
+    std::uint32_t vibration    = 1; // 0 off, 1 low, 2 mid, 3 high
 
     bool operator==(const Settings&) const = default;
 };

@@ -24,7 +24,7 @@ namespace lc = libchiaking;
 class Stream final : public lc::media::MediaSink, public lc::play::SessionEvents
 {
   public:
-    Stream(Engine::StreamListener listener, bool swapButtons);
+    Stream(Engine::StreamListener listener, const Settings& settings);
 
     ~Stream() override
     {
@@ -63,7 +63,10 @@ class Stream final : public lc::media::MediaSink, public lc::play::SessionEvents
     {
         return audio.play(unit);
     }
-    void on_feedback(const lc::controllers::ControllerFeedback&) override {}
+    void on_feedback(const lc::controllers::ControllerFeedback& feedback) override
+    {
+        input.feedback(feedback);
+    }
     std::string_view decoder_name() const override
     {
         return "nvtegra";

@@ -90,6 +90,13 @@ Known latency sources on Switch, to keep in mind from day one:
   buttons). A finger keeps the role of the area it landed on; elsewhere
   touches are ignored, so a grip on the edges sends nothing. Both areas
   are drawn as a shade for a moment after each touch, nothing otherwise.
+- **Vibration on the HD rumble**, in four levels (off, low 25%, mid 45%,
+  high 70%; low by default): the Switch's actuators are stronger than a
+  DualSense's, and full scale felt too strong. Rumble (PS4 games) is a
+  steady level per side; haptics (PS5 games, 3 kHz audio) become their
+  loudness every 5 ms, played at most 100 ms behind.
+- **Y refreshes the console list** by restarting the search. Rows stay:
+  borealis doesn't move the focus off a removed view.
 - **Settings are real and few:** resolution (360p-1080p), frame rate,
   bitrate (Auto picks 2/6/10/15 Mbps by resolution), codec (H.264/H.265)
   and swapping A/B and X/Y. Saved at once in the `chiharu/settings`
@@ -200,6 +207,9 @@ Motion and touch (same day): accelerometer and gyro reach the PS5 (its
 on-screen keyboard's motion mode works); the virtual touchpad moves and
 clicks in the keyboard's touch mode.
 
+Vibration (same day): in time with Astro's Playroom, nothing left
+buzzing; Y refresh works.
+
 Gotcha: the core opens csrng around every random fill. An `.nro` runs
 inside hbmenu's process, so sessions left open by apps that quit mid-fill
 pile up across runs until csrng refuses (0x615); streams then fail at
@@ -220,8 +230,6 @@ alignment, not the block height.)
 
 ## Pending
 
-- Rumble from the console.
-- A refresh button (X or Y) in the console list, to search again.
 - Measure latency end to end; present each frame as soon as it is
   decoded instead of at borealis' next frame.
 

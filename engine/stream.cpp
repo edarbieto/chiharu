@@ -31,7 +31,7 @@ StreamEvent toEvent(const lc::play::Outcome& outcome)
 
 } // namespace
 
-Stream::Stream(Engine::StreamListener listener, bool swapButtons)
+Stream::Stream(Engine::StreamListener listener, const Settings& settings)
     : listener(std::move(listener))
     , decoder([this](std::uint16_t frame, int error) {
         std::shared_ptr<lc::play::Session> live;
@@ -60,7 +60,7 @@ Stream::Stream(Engine::StreamListener listener, bool swapButtons)
               if (live)
                   (void)live->controllers().send(lc::controllers::SeatNumber{}, state);
           },
-          [this] { this->listener(StreamEvent::menu_requested); }, swapButtons)
+          [this] { this->listener(StreamEvent::menu_requested); }, settings)
 {
 }
 
