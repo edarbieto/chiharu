@@ -676,7 +676,7 @@ std::optional<Settings> readSettings(lc::platform::RecordStore& records)
             else if (key == "frame_pacing")
                 settings.frame_pacing = fields.number<int>().value_or(1) != 0;
             else if (key == "show_stats")
-                settings.show_stats = fields.number<int>().value_or(1) != 0;
+                settings.show_stats = fields.number<int>().value_or(0) != 0;
             else if (key == "vibration_level")
                 settings.vibration = std::min(fields.number<std::uint32_t>().value_or(settings.vibration), 3u);
             return true;

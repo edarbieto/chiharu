@@ -17,9 +17,10 @@ namespace media = libchiaking::media;
 
 // Packets arrive in bursts over Wi-Fi. After running dry, playback waits for
 // two packets (20 ms) so the next burst's gap doesn't starve it again; past
-// four queued, new packets are dropped so the delay can't grow.
+// five queued, new packets are dropped so the delay can't grow. Four
+// dropped 10-24 packets every 5 s at 1080p (~11 Mbps) on a busy network.
 constexpr int prefill   = 2;
-constexpr int maxQueued = 4;
+constexpr int maxQueued = 5;
 constexpr int voice     = 0;
 
 // One stereo voice into one stereo mix. A voice takes one of num_voices

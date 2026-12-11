@@ -76,8 +76,9 @@ Known latency sources on Switch, to keep in mind from day one:
 - **Stream audio: stereo requested from the console**, Opus decoded by
   the core's decoder on the session thread (cheap, saves a hand-off) and
   played through audren with a short capped queue: playback waits for
-  two 10 ms packets after running dry, and drops past four queued, so
-  delay can't build up.
+  two 10 ms packets after running dry, and drops past five queued, so
+  delay can't build up. (Four dropped 10-24 packets every 5 s at 1080p
+  on a busy network.)
 - **Motion is the DualSense's**: handheld, Pro Controller or the right
   Joy-Con of a pair, mapped so the screen lying face up is the DualSense
   lying flat; the core's MotionTracker fuses orientation. Sends where only
@@ -107,7 +108,7 @@ Known latency sources on Switch, to keep in mind from day one:
   so here smoothness wins.
 - **Stream stats** (in-stream menu, saved): resolution, decoded/shown/UI
   fps, Mbps, round trip, frames dropped here, and where a frame's time
-  goes. On by default for now, while latency work goes on.
+  goes. Off by default; it was on while latency was measured.
 - **Y refreshes the console list** by restarting the search. Rows stay:
   borealis doesn't move the focus off a removed view.
 - **Settings are real and few:** resolution (360p-1080p), frame rate,
@@ -221,14 +222,18 @@ on-screen keyboard's motion mode works); the virtual touchpad moves and
 clicks in the keyboard's touch mode.
 
 Vibration (same day): in time with Astro's Playroom, nothing left
-buzzing; Y refresh works.
+buzzing; Y refresh works. The lowered levels (low 25 %) feel right: it
+blends into the game instead of standing out.
 
 Latency (same day, 720p60 over Wi-Fi): round trip 1-7 ms; arrival to
 decoded ~2.4 ms (the decoder queue adds nothing); decoded to drawn ~8 ms
 on average, the wait for the UI's refresh, which runs at a steady 60 fps.
 Total on this side 6-14 ms, plus up to a refresh until the screen shows
 it. That wait can't go without tearing; what showed was skipped frames,
-hence frame pacing.
+hence frame pacing. 1080p60 at 15 Mbps holds 58-60 fps shown with
+pacing: H.264 decodes in ~4.7 ms, H.265 in ~3.6 ms. Wi-Fi spikes (a
+159 ms round trip seen) still cut audio and drop frames; no short queue
+covers those.
 
 Gotcha: an `.nro` runs inside hbmenu's process, so services it leaves
 open stay open after it quits. curl's libnx TLS backend opens csrng (and
@@ -255,7 +260,7 @@ alignment, not the block height.)
 
 ## Pending
 
-- Turn stream stats off by default once latency work is done.
+Nothing open.
 
 ## Testing on the Switch
 

@@ -133,8 +133,7 @@ struct Settings
     bool frame_pacing          = true; // smoother, at up to a frame more delay
     bool swap_buttons          = false; // A/B and X/Y by label, not by position
     std::uint32_t vibration    = 1; // 0 off, 1 low, 2 mid, 3 high
-    // On by default while latency is being measured.
-    bool show_stats            = true;
+    bool show_stats            = false;
 
     bool operator==(const Settings&) const = default;
 };
