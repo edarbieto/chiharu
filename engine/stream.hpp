@@ -44,6 +44,11 @@ class Stream final : public lc::media::MediaSink, public lc::play::SessionEvents
         input.pressPs(hold);
     }
 
+    std::chrono::steady_clock::time_point lastTouch() const
+    {
+        return input.lastTouch();
+    }
+
     void attach(std::shared_ptr<lc::play::Session> session);
 
     bool drawVideo(const VideoTarget& target)

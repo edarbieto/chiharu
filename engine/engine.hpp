@@ -8,6 +8,7 @@
 #include <deko3d.h>
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <functional>
@@ -93,6 +94,16 @@ enum class StreamEvent
     unreachable,
     failed,
 };
+
+// The virtual touchpad on the touch screen, in screen pixels (1280x720).
+// The touchpad area stands for the whole DualSense touchpad; touching the
+// bar under it clicks the touchpad, alone or with a finger on the area.
+struct TouchArea
+{
+    std::uint32_t x, y, width, height;
+};
+inline constexpr TouchArea touchpadArea{ 320, 24, 640, 320 }; // ~2:1, as the real one
+inline constexpr TouchArea touchClickArea{ 320, 360, 640, 80 };
 
 // How streams are played; saved on the SD card. A change applies to the
 // next stream.
@@ -183,6 +194,10 @@ class Engine
     // Sends the PS button: a short press opens the console's control
     // center, a held one its home screen.
     void pressPs(bool held);
+
+    // When a finger was last on the virtual touchpad: the shell shows the
+    // areas for a moment after. The clock's epoch when never.
+    std::chrono::steady_clock::time_point lastTouch() const;
 
     // Draws the newest picture into the frame being rendered, before the
     // UI is drawn over it. Render thread only. False while there is none.

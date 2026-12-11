@@ -2,6 +2,7 @@
 
 #include "tabs.hpp"
 
+#include <cstdio>
 #include <cstdlib>
 
 #ifdef DEBUG
@@ -17,6 +18,15 @@ static void logMemory()
     brls::Logger::info("heap: {:.1f} MiB in use, {:.1f} MiB arena (applet type {})",
         info.uordblks / 1048576.0, info.arena / 1048576.0,
         static_cast<int>(appletGetAppletType()));
+}
+
+// The core logs through svcOutputDebugString, which only a debugger sees;
+// the linker wraps it (see CMakeLists.txt) so debug builds show its lines
+// with the rest of the nxlink output.
+extern "C" Result __wrap_svcOutputDebugString(const char* text, u64 size)
+{
+    std::fwrite(text, 1, size, stderr);
+    return 0;
 }
 #endif
 

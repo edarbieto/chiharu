@@ -78,6 +78,18 @@ Known latency sources on Switch, to keep in mind from day one:
   played through audren with a short capped queue: playback waits for
   two 10 ms packets after running dry, and drops past four queued, so
   delay can't build up.
+- **Motion is the DualSense's**: handheld, Pro Controller or the right
+  Joy-Con of a pair, mapped so the screen lying face up is the DualSense
+  lying flat; the core's MotionTracker fuses orientation. Sends where only
+  motion changed are capped at 100 Hz: at the sensors' 200 Hz they made
+  audio arrive late over Wi-Fi.
+- **A virtual touchpad on the touch screen** (handheld): a 640x320 area
+  at the top centre is the whole touchpad, and a 640x80 bar under it
+  clicks it, alone or with a finger on the area (the screen senses no
+  pressure, so a click needs its own place; like a ThinkPad's TrackPoint
+  buttons). A finger keeps the role of the area it landed on; elsewhere
+  touches are ignored, so a grip on the edges sends nothing. Both areas
+  are drawn as a shade for a moment after each touch, nothing otherwise.
 - **Settings are real and few:** resolution (360p-1080p), frame rate,
   bitrate (Auto picks 2/6/10/15 Mbps by resolution), codec (H.264/H.265)
   and swapping A/B and X/Y. Saved at once in the `chiharu/settings`
@@ -184,6 +196,17 @@ Settings (same day): 360p30, 720p60 and 1080p60 H.265 at 30 Mbps all
 come as asked; 1080p H.265 decodes in ~3.1 ms a frame at a steady 60
 fps. Settings survive a restart; the A/B swap works.
 
+Motion and touch (same day): accelerometer and gyro reach the PS5 (its
+on-screen keyboard's motion mode works); the virtual touchpad moves and
+clicks in the keyboard's touch mode.
+
+Gotcha: the core opens csrng around every random fill. An `.nro` runs
+inside hbmenu's process, so sessions left open by apps that quit mid-fill
+pile up across runs until csrng refuses (0x615); streams then fail at
+`ctrl_startup` with nothing sent. The engine holds csrng open for its
+life; if it happens anyway, restarting hbmenu frees them. Debug builds
+show the core's own log (svcOutputDebugString, wrapped at link time).
+
 Gotcha: audren takes one of `num_voices` per voice channel; a stereo
 voice with `num_voices = 1` queues buffers that never play, with no
 error anywhere. Audio packets also carry an empty format: the real one
@@ -197,11 +220,8 @@ alignment, not the block height.)
 
 ## Pending
 
-- **Motion:** forward the controller's gyro and accelerometer to the
-  console as the DualSense's.
-- **Touchpad:** the whole touch screen is the whole touchpad (screen
-  corners map to touchpad corners); handheld only.
 - Rumble from the console.
+- A refresh button (X or Y) in the console list, to search again.
 - Measure latency end to end; present each frame as soon as it is
   decoded instead of at borealis' next frame.
 

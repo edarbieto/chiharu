@@ -85,6 +85,7 @@ target_compile_options(chiharu PRIVATE -Wall -Wextra -ffunction-sections -fdata-
 target_link_libraries(chiharu PRIVATE borealis chiharu_engine qrcodegen)
 # switch_wrapper.c redirects stdout to nxlink only when DEBUG is defined.
 target_compile_definitions(chiharu PRIVATE $<$<CONFIG:Debug>:DEBUG>)
+target_link_options(chiharu PRIVATE $<$<CONFIG:Debug>:-Wl,--wrap=svcOutputDebugString>)
 
 # romfs is assembled in the build tree: only the borealis assets the library
 # itself loads (hints, system icons, material icons). The font comes from the

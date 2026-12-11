@@ -9,6 +9,8 @@
 #include <libchiaking/platform/curl/services.hpp>
 #include <libchiaking/platform/runtime/random_provider.hpp>
 
+#include <switch.h>
+
 #include <array>
 #include <chrono>
 #include <cstdio>
@@ -157,10 +159,38 @@ lc::play::PictureRequest picture(const Settings& settings)
 
 } // namespace
 
+// The core opens the system's random service (csrng) around every fill
+// and closes it after. A homebrew app runs inside its loader's process, so
+// a session left open when the app quits mid-fill outlives it; enough of
+// those and csrng refuses everyone (0x615, out of sessions), which shows
+// up as streams failing at "ctrl_startup" with nothing sent. Held open for
+// the engine's life, the core's opens and closes only count references.
+class RandomService
+{
+  public:
+    RandomService()
+        : held(R_SUCCEEDED(csrngInitialize()))
+    {
+    }
+
+    ~RandomService()
+    {
+        if (held)
+            csrngExit();
+    }
+
+    RandomService(const RandomService&)            = delete;
+    RandomService& operator=(const RandomService&) = delete;
+
+  private:
+    bool held;
+};
+
 struct Engine::Impl
 {
     // Declaration order is construction order: the crypto provider borrows
     // random, and the core borrows the services and stores.
+    RandomService randomService; // first in, last out
     lc::platform::SystemSecureRandom random;
     lc::platform::CurlPlatformServices services;
     detail::SavedConsoles consoleStore{ services.storage() };
@@ -415,6 +445,11 @@ void Engine::pressPs(bool held)
     using namespace std::chrono_literals;
     if (impl->stream)
         impl->stream->pressPs(held ? 1200ms : 100ms);
+}
+
+std::chrono::steady_clock::time_point Engine::lastTouch() const
+{
+    return impl->stream ? impl->stream->lastTouch() : std::chrono::steady_clock::time_point{};
 }
 
 void Engine::pauseInput(bool paused)

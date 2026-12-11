@@ -90,9 +90,36 @@ class StreamView : public brls::Box
             status->setVisibility(brls::Visibility::GONE);
 #endif
         brls::Box::draw(vg, x, y, width, height, style, ctx);
+        drawTouchAreas(vg, x, y, width / 1280, height / 720);
     }
 
   private:
+    // Shows the virtual touchpad while it is used: shown at a touch, faded
+    // out over touchFade once touchShown has passed without one. Nothing is
+    // drawn otherwise.
+    void drawTouchAreas(NVGcontext* vg, float x, float y, float scaleX, float scaleY)
+    {
+        using namespace std::chrono_literals;
+        constexpr auto touchShown = 700ms;
+        constexpr auto touchFade  = 300ms;
+        auto age = std::chrono::steady_clock::now() - engine.lastTouch();
+        if (age >= touchShown + touchFade)
+            return;
+        float alpha = age <= touchShown ? 1.0f : 1.0f - std::chrono::duration<float>(age - touchShown) / touchFade;
+
+        for (const auto& area : { chiharu::touchpadArea, chiharu::touchClickArea })
+        {
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, x + area.x * scaleX, y + area.y * scaleY, area.width * scaleX, area.height * scaleY,
+                12 * scaleY);
+            nvgFillColor(vg, nvgRGBAf(0, 0, 0, 0.35f * alpha));
+            nvgFill(vg);
+            nvgStrokeColor(vg, nvgRGBAf(1, 1, 1, 0.3f * alpha));
+            nvgStrokeWidth(vg, 1.5f);
+            nvgStroke(vg);
+        }
+    }
+
     chiharu::Engine& engine;
     brls::Label* status;
     // Image descriptor slots for the picture's two planes. The UI renderer
