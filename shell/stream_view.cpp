@@ -91,6 +91,8 @@ class StreamView : public brls::Box
 #endif
         brls::Box::draw(vg, x, y, width, height, style, ctx);
         drawTouchAreas(vg, x, y, width / 1280, height / 720);
+        if (engine.settings().show_stats)
+            drawStats(vg, x, y);
     }
 
   private:
@@ -118,6 +120,36 @@ class StreamView : public brls::Box
             nvgStrokeWidth(vg, 1.5f);
             nvgStroke(vg);
         }
+    }
+
+    // A few lines in a corner, over a dark band so they read on any picture.
+    void drawStats(NVGcontext* vg, float x, float y)
+    {
+        auto stats = engine.streamStats();
+        if (!stats || stats->width == 0)
+            return;
+        char lines[2][160];
+        std::snprintf(lines[0], sizeof lines[0],
+            "%ux%u  %.0f/%.0f fps  ui %.0f fps (worst %.0f ms)  %.1f Mbps  rtt %.1f ms  %u dropped", stats->width,
+            stats->height, stats->fps_decoded, stats->fps_shown, stats->fps_ui, stats->ui_worst_ms, stats->mbps,
+            stats->round_trip_ms, stats->dropped);
+        std::snprintf(lines[1], sizeof lines[1], "decode %.1f  arrival>decoded %.1f  decoded>shown %.1f  total %.1f ms",
+            stats->decode_ms, stats->arrival_decoded_ms, stats->decoded_shown_ms, stats->arrival_shown_ms);
+
+        constexpr float size = 15, pad = 6;
+        nvgFontFaceId(vg, brls::Application::getFont(brls::FONT_REGULAR));
+        nvgFontSize(vg, size);
+        nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+        float width = 0;
+        for (const auto* line : lines)
+            width = std::max(width, nvgTextBounds(vg, 0, 0, line, nullptr, nullptr));
+        nvgBeginPath(vg);
+        nvgRect(vg, x, y, width + 2 * pad, 2 * size + 2 * pad);
+        nvgFillColor(vg, nvgRGBAf(0, 0, 0, 0.55f));
+        nvgFill(vg);
+        nvgFillColor(vg, nvgRGBf(1, 1, 1));
+        for (int i = 0; i < 2; ++i)
+            nvgText(vg, x + pad, y + pad + i * size, lines[i], nullptr);
     }
 
     chiharu::Engine& engine;
@@ -168,6 +200,7 @@ class StreamView : public brls::Box
         keep_playing,
         ps_menu,
         ps_home,
+        toggle_stats,
         disconnect,
         rest_mode,
     };
@@ -190,6 +223,12 @@ class StreamView : public brls::Box
                 engine.pauseInput(false);
                 if (choice == ps_menu || choice == ps_home)
                     engine.pressPs(choice == ps_home);
+                if (choice == toggle_stats)
+                {
+                    auto settings       = engine.settings();
+                    settings.show_stats = !settings.show_stats;
+                    engine.saveSettings(settings);
+                }
         }
     }
 
@@ -201,7 +240,9 @@ class StreamView : public brls::Box
         explicit StreamMenu(StreamView* view)
             : Dropdown(
                   "Stream",
-                  { "Keep playing", "Show PS menu", "Show PS home", "Disconnect", "Rest mode" },
+                  { "Keep playing", "Show PS menu", "Show PS home",
+                      view->engine.settings().show_stats ? "Hide stream stats" : "Show stream stats", "Disconnect",
+                      "Rest mode" },
                   [this](int) { picked = true; }, 0, [view](int choice) { view->choose(choice); })
             , view(view)
         {

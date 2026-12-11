@@ -95,6 +95,18 @@ Known latency sources on Switch, to keep in mind from day one:
   DualSense's, and full scale felt too strong. Rumble (PS4 games) is a
   steady level per side; haptics (PS5 games, 3 kHz audio) become their
   loudness every 5 ms, played at most 100 ms behind.
+- **Frame pacing is a setting, off by default.** Off, the newest
+  picture is drawn at each screen refresh and an older one never shown
+  is dropped: least delay, but when two pictures land in one refresh
+  (Wi-Fi bursts, and the console's 60 fps drifting against the screen's
+  60 Hz) a frame is skipped, up to ~10 a second. On, pictures are shown
+  one per refresh in order: no skips, up to a refresh (~10 ms measured)
+  more delay; a second picture left waiting half a second is dropped so
+  it can't stay a frame behind. Looks smoother; off by default as the
+  premise asks.
+- **Stream stats** (in-stream menu, saved): resolution, decoded/shown/UI
+  fps, Mbps, round trip, frames dropped here, and where a frame's time
+  goes. On by default for now, while latency work goes on.
 - **Y refreshes the console list** by restarting the search. Rows stay:
   borealis doesn't move the focus off a removed view.
 - **Settings are real and few:** resolution (360p-1080p), frame rate,
@@ -210,11 +222,20 @@ clicks in the keyboard's touch mode.
 Vibration (same day): in time with Astro's Playroom, nothing left
 buzzing; Y refresh works.
 
+Latency (same day, 720p60 over Wi-Fi): round trip 1-7 ms; arrival to
+decoded ~2.4 ms (the decoder queue adds nothing); decoded to drawn ~8 ms
+on average, the wait for the UI's refresh, which runs at a steady 60 fps.
+Total on this side 6-14 ms, plus up to a refresh until the screen shows
+it. That wait can't go without tearing; what showed was skipped frames,
+hence frame pacing.
+
 Gotcha: the core opens csrng around every random fill. An `.nro` runs
 inside hbmenu's process, so sessions left open by apps that quit mid-fill
 pile up across runs until csrng refuses (0x615); streams then fail at
 `ctrl_startup` with nothing sent. The engine holds csrng open for its
-life; if it happens anyway, restarting hbmenu frees them. Debug builds
+life, and logs "csrng unavailable" when it can't. It happened once more
+after this, cause not found yet (the hold is released at exit, checked);
+restarting hbmenu frees them. Debug builds
 show the core's own log (svcOutputDebugString, wrapped at link time).
 
 Gotcha: audren takes one of `num_voices` per voice channel; a stereo
@@ -230,8 +251,7 @@ alignment, not the block height.)
 
 ## Pending
 
-- Measure latency end to end; present each frame as soon as it is
-  decoded instead of at borealis' next frame.
+- Turn stream stats off by default once latency work is done.
 
 ## Testing on the Switch
 

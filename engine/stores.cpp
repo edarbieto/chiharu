@@ -673,6 +673,10 @@ std::optional<Settings> readSettings(lc::platform::RecordStore& records)
                 settings.hevc = fields.text() == "h265";
             else if (key == "swap_buttons")
                 settings.swap_buttons = fields.number<int>().value_or(0) != 0;
+            else if (key == "frame_pacing")
+                settings.frame_pacing = fields.number<int>().value_or(0) != 0;
+            else if (key == "show_stats")
+                settings.show_stats = fields.number<int>().value_or(1) != 0;
             else if (key == "vibration_level")
                 settings.vibration = std::min(fields.number<std::uint32_t>().value_or(settings.vibration), 3u);
             return true;
@@ -690,6 +694,8 @@ bool writeSettings(lc::platform::RecordStore& records, const Settings& settings)
     out.key("codec").field(settings.hevc ? "h265" : "h264").end();
     out.key("swap_buttons").field(settings.swap_buttons ? 1 : 0).end();
     out.key("vibration_level").field(settings.vibration).end();
+    out.key("show_stats").field(settings.show_stats ? 1 : 0).end();
+    out.key("frame_pacing").field(settings.frame_pacing ? 1 : 0).end();
     return records.write_atomic(settingsRecord(), out.bytes()).has_value();
 }
 

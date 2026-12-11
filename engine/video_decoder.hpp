@@ -7,8 +7,11 @@
 
 #pragma once
 
+#include "stats.hpp"
+
 #include <libchiaking/chiaki_ng.hpp>
 
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -32,7 +35,7 @@ class VideoDecoder
     // Given each decoded picture on the decoder thread, to take over.
     using Picture = std::function<void(AVFrame*)>;
 
-    VideoDecoder(Decoded decoded, Picture picture);
+    VideoDecoder(Decoded decoded, Picture picture, Stats& stats);
     ~VideoDecoder();
 
     VideoDecoder(const VideoDecoder&)            = delete;
@@ -50,6 +53,7 @@ class VideoDecoder
         bool picture; // false for codec headers, which yield no picture
         bool hevc;
         bool reset; // a new profile: reopen the decoder first
+        std::chrono::steady_clock::time_point arrival;
     };
 
     // Two frames in flight cover the decoder's own pipelining; more would
@@ -60,6 +64,7 @@ class VideoDecoder
 
     Decoded decoded;
     Picture picture;
+    Stats& stats;
     std::mutex mutex;
     std::condition_variable_any ready;
     std::deque<Packet> queue;

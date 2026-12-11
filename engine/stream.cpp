@@ -33,6 +33,7 @@ StreamEvent toEvent(const lc::play::Outcome& outcome)
 
 Stream::Stream(Engine::StreamListener listener, const Settings& settings)
     : listener(std::move(listener))
+    , presenter(statistics, settings.frame_pacing)
     , decoder([this](std::uint16_t frame, int error) {
         std::shared_ptr<lc::play::Session> live;
         {
@@ -47,7 +48,7 @@ Stream::Stream(Engine::StreamListener listener, const Settings& settings)
             live->video_rejected(frame, error);
         else
             (void)live->video_presented();
-    }, [this](AVFrame* frame) { presenter.push(frame); })
+    }, [this](AVFrame* frame) { presenter.push(frame); }, statistics)
     , input(
           [this](const lc::controllers::ControllerState& state) {
               std::shared_ptr<lc::play::Session> live;
@@ -88,9 +89,30 @@ void Stream::on_stream_description(const lc::media::StreamDescription& descripti
 {
     audio.describe(description.audio);
     if (description.picture)
+        statistics.picture(description.picture->width, description.picture->height);
+    if (description.picture)
         std::fprintf(stderr, "stream: %ux%u at %u fps, %u kbps, codec %d\n", description.picture->width,
             description.picture->height, description.picture->max_fps, description.picture->bitrate_kbps,
             static_cast<int>(description.picture->codec));
+}
+
+StreamStats Stream::stats()
+{
+    // Asked of the session only once a second, and outside the statistics'
+    // lock, which the session's own thread also takes.
+    std::optional<std::chrono::microseconds> roundTrip;
+    if (statistics.due())
+    {
+        std::shared_ptr<lc::play::Session> live;
+        {
+            std::scoped_lock lock(mutex);
+            live = session;
+        }
+        if (live)
+            if (auto link = live->statistics().link; link.round_trip.present)
+                roundTrip = std::chrono::microseconds(link.round_trip.smoothed_us);
+    }
+    return statistics.read(roundTrip);
 }
 
 lc::media::VideoResult Stream::on_video(const lc::media::VideoUnit& unit)

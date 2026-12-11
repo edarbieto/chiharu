@@ -92,7 +92,8 @@ VideoPresenter::~VideoPresenter()
     dropSurfaces();
     av_frame_free(&shown[0]);
     av_frame_free(&shown[1]);
-    av_frame_free(&pending);
+    for (auto& waiting : pending)
+        av_frame_free(&waiting.frame);
 }
 
 void VideoPresenter::push(AVFrame* frame)
@@ -105,9 +106,16 @@ void VideoPresenter::push(AVFrame* frame)
     }
     av_frame_move_ref(next, frame);
 
+    // Without pacing one picture waits, and a newer one replaces it. With
+    // pacing two may wait, shown one per screen refresh.
     std::scoped_lock lock(mutex);
-    av_frame_free(&pending); // never drawn: a newer picture replaces it
-    pending = next;
+    if (pending.size() >= (pacing ? 2u : 1u))
+    {
+        stats.dropped(); // never drawn
+        av_frame_free(&pending.front().frame);
+        pending.pop_front();
+    }
+    pending.push_back({ next, Stats::Clock::now() });
 }
 
 bool VideoPresenter::setUp(const VideoTarget& target)
@@ -173,15 +181,30 @@ bool VideoPresenter::draw(const VideoTarget& target)
 {
     if (!device && !setUp(target))
         return false;
+    stats.uiFrame();
 
     {
         std::scoped_lock lock(mutex);
-        if (pending)
+        // Pacing must not settle one frame behind for good: when a picture
+        // has been left waiting for a while, the older one goes.
+        backlog = pending.size() > 1 ? backlog + 1 : 0;
+        if (backlog > maxBacklog)
         {
+            stats.dropped();
+            av_frame_free(&pending.front().frame);
+            pending.pop_front();
+            backlog = 0;
+        }
+        if (!pending.empty())
+        {
+            auto [next, since] = pending.front();
+            pending.pop_front();
+            auto now     = Stats::Clock::now();
+            auto arrival = Stats::Clock::time_point(Stats::Clock::duration(next->pts));
+            stats.shown(now - since, next->pts != AV_NOPTS_VALUE ? now - arrival : now - since);
             av_frame_free(&shown[1]);
             shown[1] = shown[0];
-            shown[0] = pending;
-            pending  = nullptr;
+            shown[0] = next;
         }
     }
     AVFrame* frame = shown[0];

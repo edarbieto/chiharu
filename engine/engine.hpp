@@ -95,6 +95,23 @@ enum class StreamEvent
     failed,
 };
 
+// One second of a stream, seen from this side. "Shown" is when a picture
+// is drawn into the UI's frame; the screen shows it at its next refresh.
+struct StreamStats
+{
+    std::uint32_t width = 0, height = 0;
+    float fps_decoded = 0, fps_shown = 0;
+    float fps_ui = 0; // frames the UI drew
+    float ui_worst_ms = 0; // the longest gap between two of them
+    float mbps = 0; // video received
+    float decode_ms = 0; // in the hardware decoder
+    float arrival_decoded_ms = 0; // from arrival: waiting, then decoding
+    float decoded_shown_ms = 0; // waiting for the UI's frame
+    float arrival_shown_ms = 0;
+    std::uint32_t dropped = 0; // frames lost on this side
+    float round_trip_ms = 0; // network, as the session measures it; 0 if unknown
+};
+
 // The virtual touchpad on the touch screen, in screen pixels (1280x720).
 // The touchpad area stands for the whole DualSense touchpad; touching the
 // bar under it clicks the touchpad, alone or with a finger on the area.
@@ -113,8 +130,11 @@ struct Settings
     std::uint32_t fps          = 60; // 30 or 60
     std::uint32_t bitrate_kbps = 0; // 0: picked for the resolution
     bool hevc                  = false; // H.265 instead of H.264
+    bool frame_pacing          = false; // smoother, at up to a frame more delay
     bool swap_buttons          = false; // A/B and X/Y by label, not by position
     std::uint32_t vibration    = 1; // 0 off, 1 low, 2 mid, 3 high
+    // On by default while latency is being measured.
+    bool show_stats            = true;
 
     bool operator==(const Settings&) const = default;
 };
@@ -199,6 +219,9 @@ class Engine
     // When a finger was last on the virtual touchpad: the shell shows the
     // areas for a moment after. The clock's epoch when never.
     std::chrono::steady_clock::time_point lastTouch() const;
+
+    // The stream's last full second; nothing without a stream.
+    std::optional<StreamStats> streamStats();
 
     // Draws the newest picture into the frame being rendered, before the
     // UI is drawn over it. Render thread only. False while there is none.

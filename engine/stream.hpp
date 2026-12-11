@@ -8,6 +8,7 @@
 #include "audio.hpp"
 #include "engine.hpp"
 #include "input.hpp"
+#include "stats.hpp"
 #include "video_decoder.hpp"
 #include "video_presenter.hpp"
 
@@ -43,6 +44,8 @@ class Stream final : public lc::media::MediaSink, public lc::play::SessionEvents
     {
         input.pressPs(hold);
     }
+
+    StreamStats stats();
 
     std::chrono::steady_clock::time_point lastTouch() const
     {
@@ -80,6 +83,7 @@ class Stream final : public lc::media::MediaSink, public lc::play::SessionEvents
     Engine::StreamListener listener;
     std::mutex mutex;
     std::shared_ptr<lc::play::Session> session; // set right after start; guarded by mutex
+    Stats statistics; // fed by the presenter and decoder: outlives both
     VideoPresenter presenter; // outlives the decoder, which feeds it
     VideoDecoder decoder;
     Audio audio;

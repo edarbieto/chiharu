@@ -169,8 +169,11 @@ class RandomService
 {
   public:
     RandomService()
-        : held(R_SUCCEEDED(csrngInitialize()))
     {
+        Result result = csrngInitialize();
+        held          = R_SUCCEEDED(result);
+        if (!held)
+            std::fprintf(stderr, "engine: csrng unavailable (%#x): streams will fail; restart hbmenu\n", result);
     }
 
     ~RandomService()
@@ -450,6 +453,13 @@ void Engine::pressPs(bool held)
 std::chrono::steady_clock::time_point Engine::lastTouch() const
 {
     return impl->stream ? impl->stream->lastTouch() : std::chrono::steady_clock::time_point{};
+}
+
+std::optional<StreamStats> Engine::streamStats()
+{
+    if (!impl->stream)
+        return std::nullopt;
+    return impl->stream->stats();
 }
 
 void Engine::pauseInput(bool paused)

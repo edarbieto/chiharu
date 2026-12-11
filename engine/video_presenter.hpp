@@ -8,9 +8,11 @@
 #pragma once
 
 #include "engine.hpp"
+#include "stats.hpp"
 
 #include <deko3d.hpp>
 
+#include <deque>
 #include <mutex>
 #include <vector>
 
@@ -23,7 +25,14 @@ namespace chiharu::detail
 class VideoPresenter
 {
   public:
-    VideoPresenter() = default;
+    // pacing: show every picture, one per screen refresh, instead of only
+    // the newest; smoother when pictures arrive unevenly, at up to a
+    // refresh more of delay.
+    VideoPresenter(Stats& stats, bool pacing)
+        : stats(stats)
+        , pacing(pacing)
+    {
+    }
     ~VideoPresenter();
 
     VideoPresenter(const VideoPresenter&)            = delete;
@@ -49,8 +58,21 @@ class VideoPresenter
     Surface* surfaceFor(const AVFrame* frame);
     void dropSurfaces();
 
+    struct Waiting
+    {
+        AVFrame* frame;
+        Stats::Clock::time_point since; // decoded
+    };
+
+    // A second picture waiting this many refreshes running (half a second)
+    // means pacing has fallen behind for good, not a passing burst.
+    static constexpr int maxBacklog = 30;
+
+    Stats& stats;
+    const bool pacing;
     std::mutex mutex;
-    AVFrame* pending = nullptr; // guarded by mutex
+    std::deque<Waiting> pending; // guarded by mutex
+    int backlog = 0; // guarded by mutex
 
     // Render thread only from here on.
     DkDevice device = nullptr;

@@ -84,6 +84,7 @@ brls::View* createSettingsTab(chiharu::Engine& engine)
             { "30 Mbps", 30000 } },
         &Settings::bitrate_kbps));
     list->addView(selector<bool>(engine, "Codec", { { "H.264", false }, { "H.265", true } }, &Settings::hevc));
+    list->addView(toggle(engine, "Frame pacing", &Settings::frame_pacing));
 
     list->addView(header("Controls"));
     list->addView(toggle(engine, "Swap A/B and X/Y", &Settings::swap_buttons));
