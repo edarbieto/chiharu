@@ -153,6 +153,10 @@ struct TunnelNetwork::Impl
     std::vector<modules::TunnelRoute> routes;
     std::vector<modules::TunnelRoute> local; // the networks this Switch is on
 
+    // Held while it runs, so clearing it waits for a call under way.
+    std::mutex callbackMutex;
+    std::function<void()> routesChanged;
+
     std::jthread timers;
 
     Impl(TunnelNetwork& owner, lcp::ThreadingProvider& threading, const lcp::ClockProvider& clock)
@@ -288,8 +292,17 @@ struct TunnelNetwork::Impl
                         netif_set_ipaddr(&link, &ip);
                     }
                 }
-                std::scoped_lock lock(routeMutex);
-                routes = std::move(current);
+                bool changed = false;
+                {
+                    std::scoped_lock lock(routeMutex);
+                    changed = !std::ranges::equal(routes, current, [](const auto& a, const auto& b) {
+                        return a.address == b.address && a.bits == b.bits;
+                    });
+                    routes = std::move(current);
+                }
+                std::scoped_lock lock(callbackMutex);
+                if (changed && routesChanged)
+                    routesChanged();
             }
             std::scoped_lock lock(stackMutex);
             sys_check_timeouts();
@@ -889,6 +902,17 @@ std::vector<modules::TunnelRoute> TunnelNetwork::routes() const
 {
     std::scoped_lock lock(impl->routeMutex);
     return impl->routes;
+}
+
+void TunnelNetwork::onRoutesChanged(std::function<void()> callback)
+{
+    std::scoped_lock lock(impl->callbackMutex);
+    impl->routesChanged = std::move(callback);
+}
+
+bool TunnelNetwork::carries(const lcp::IpAddress& destination) const
+{
+    return impl->viaTunnel(destination);
 }
 
 lcp::SocketProvider& TunnelNetwork::sockets() noexcept

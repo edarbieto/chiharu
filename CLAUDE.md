@@ -143,6 +143,12 @@ Known latency sources on Switch, to keep in mind from day one:
   being slow to answer. Consoles away have no address to time.
 - **Y refreshes the console list** by restarting the search. Rows stay:
   borealis doesn't move the focus off a removed view.
+- **The search is a service of the engine**: it runs from start to exit
+  on threads of its own, and the shell only subscribes to it
+  (`watchNetwork`) and asks for a refresh. The UI thread never waits for
+  the search: stopping it meant joining a round trip that can take a
+  second or more (more through a tunnel away), and the UI froze on tab
+  changes and refreshes.
 - **Settings are real and few:** resolution (360p-1080p), frame rate,
   bitrate (Auto picks 2/6/10/15 Mbps by resolution), codec (H.264/H.265)
   and swapping A/B and X/Y. Saved at once in the `chiharu/settings`

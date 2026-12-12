@@ -121,14 +121,13 @@ class ConsolesTab : public brls::ScrollingFrame
             return true;
         });
         list->addView(addCell);
-        search();
+        watch();
 
         // Asks the network again at once, for a console just turned on.
         // Rows stay: borealis doesn't move the focus off a removed view.
         registerAction(tr("consoles/refresh"), brls::BUTTON_Y, [this](brls::View*) {
-            this->engine.stopSearch();
             setSubtitle(tr("consoles/searching"));
-            search();
+            this->engine.refreshSearch();
             return true;
         });
     }
@@ -136,16 +135,16 @@ class ConsolesTab : public brls::ScrollingFrame
     // TabFrame destroys the tab when another one is focused.
     ~ConsolesTab() override
     {
-        engine.stopSearch();
+        engine.watchNetwork({});
     }
 
   private:
-    void search()
+    void watch()
     {
         // The listener runs on the engine's thread; views are only touched
         // on the UI thread, and only while this tab still exists.
         std::weak_ptr<bool> weak = alive;
-        engine.startSearch([this, weak](const chiharu::NetworkState& state) {
+        engine.watchNetwork([this, weak](const chiharu::NetworkState& state) {
             brls::sync([this, weak, state] {
                 if (weak.lock())
                     show(state);

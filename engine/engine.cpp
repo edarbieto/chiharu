@@ -14,13 +14,6 @@
 #include <libchiaking/platform/runtime/random_provider.hpp>
 
 #include <curl/curl.h>
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <netinet/in.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#include <cerrno>
 #include <switch.h>
 
 #include <algorithm>
@@ -80,38 +73,41 @@ ConsoleInfo toInfo(const lc::consoles::Console& console)
 // in rest mode, closed (reset). Nothing is sent over the connection. A
 // search reply is no measure: the console's search service takes 100-200
 // ms to answer one, where a stream measures 2 ms on the same network.
-std::optional<float> roundTrip(const std::string& host, Generation generation)
+// Through the core's network, so a console reached through a tunnel is
+// timed the same way.
+std::optional<float> roundTrip(lc::platform::NetworkProvider& network, const std::string& host, Generation generation)
 {
+    namespace lcp = lc::platform;
     using namespace std::chrono_literals;
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_port   = htons(generation == Generation::ps5 ? 9295 : 997);
-    if (inet_pton(AF_INET, host.c_str(), &address.sin_addr) != 1)
+    auto address = lcp::parse_ip_address(host);
+    if (!address)
         return std::nullopt;
-    int handle = socket(AF_INET, SOCK_STREAM, 0);
-    if (handle < 0)
+    auto socket = network.sockets().create_tcp_socket(*address);
+    auto poller = network.pollers().create_poller();
+    if (!socket || !poller)
         return std::nullopt;
-    fcntl(handle, F_SETFL, fcntl(handle, F_GETFL, 0) | O_NONBLOCK);
 
-    auto start = std::chrono::steady_clock::now();
-    std::optional<float> ms;
-    int sent = connect(handle, reinterpret_cast<const sockaddr*>(&address), sizeof address);
-    if (sent == 0 || errno == EINPROGRESS || errno == ECONNREFUSED)
-    {
-        pollfd waiting{ handle, POLLOUT, 0 };
-        if (sent == 0 || errno == ECONNREFUSED || poll(&waiting, 1, 1000) == 1)
-        {
-            int error           = 0;
-            socklen_t errorSize = sizeof error;
-            getsockopt(handle, SOL_SOCKET, SO_ERROR, &error, &errorSize);
-            // Accepted or refused, the console answered; anything else
-            // (unreachable, timed out) is no answer.
-            if (error == 0 || error == ECONNREFUSED)
-                ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
-        }
-    }
-    close(handle);
-    return ms;
+    auto start    = std::chrono::steady_clock::now();
+    auto answered = [&](lcp::NetError error) { return error == lcp::NetError::connection_refused; };
+    auto elapsed  = [&] { return std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count(); };
+    auto sent     = (*socket)->connect({ *address, std::uint16_t(generation == Generation::ps5 ? 9295 : 997) });
+    if (sent)
+        return elapsed();
+    if (answered(sent.error()))
+        return elapsed();
+    if (sent.error() != lcp::NetError::would_block)
+        return std::nullopt;
+    lcp::StopSource never;
+    lcp::PollRequest request{ socket->get(), 0, lcp::PollEvent::writable };
+    auto ready = (*poller)->wait(std::span(&request, 1), 1s, never.token());
+    if (!ready || ready->ready.empty())
+        return std::nullopt;
+    // Accepted or refused, the console answered; anything else
+    // (unreachable, timed out) is no answer.
+    auto done = (*socket)->complete_connect();
+    if (done || answered(done.error()))
+        return elapsed();
+    return std::nullopt;
 }
 
 // The search's view and the round trips measured meanwhile, merged into
@@ -341,10 +337,21 @@ struct Engine::Impl
     detail::MemoryDatacenterStore datacenterStore;
     std::optional<lc::ChiakiNg> core;
 
-    std::recursive_mutex searchControl; // the search is restarted from other threads too
+    // The search service: its own thread starts and stops the search, so
+    // no caller waits for the search's threads to finish.
+    std::mutex serviceMutex;
+    std::condition_variable_any serviceWake;
+    bool restartWanted = false; // guarded by serviceMutex
+    bool deliverWanted = false; // guarded by serviceMutex
+    std::jthread searchService;
+
+    std::mutex listenerMutex; // also keeps the listener's calls apart
+    Engine::NetworkListener listener;
+    std::optional<NetworkState> lastState; // guarded by listenerMutex
+
+    mutable std::mutex reportMutex;
+    std::shared_ptr<NetworkReport> report; // guarded by reportMutex; the current search's
     std::optional<lc::platform::StopSource> searchStop;
-    Engine::NetworkListener searchListener; // kept to restart the search
-    std::unique_ptr<NetworkReport> report; // shared by the two threads below
     std::jthread searchThread;
     std::jthread pingThread;
     mutable std::mutex addressMutex;
@@ -384,20 +391,11 @@ struct Engine::Impl
         }
         std::printf("tailscale: state %d %s peers %d routes%s %s\n", static_cast<int>(status.state),
             status.address.c_str(), status.peers, routes.c_str(), status.error.c_str());
-        bool newRoutes = false;
-        {
-            std::scoped_lock lock(tailscaleMutex);
-            newRoutes       = copy.routes != tailscaleStatus.routes;
-            tailscaleStatus = copy;
-            if (tailscaleListener)
-                tailscaleListener(copy);
-        }
-        // Single consoles routed through the tunnel are searched for by
-        // address, as if added by hand.
-        if (newRoutes && onRoutesChanged)
-            onRoutesChanged();
+        std::scoped_lock lock(tailscaleMutex);
+        tailscaleStatus = copy;
+        if (tailscaleListener)
+            tailscaleListener(copy);
     }
-    std::function<void()> onRoutesChanged;
 
     void stopTailscale()
     {
@@ -477,14 +475,16 @@ Engine::Engine(std::unique_ptr<Impl> impl)
 
 Engine::~Engine()
 {
+#ifdef CHIHARU_TUNNEL
+    impl->services.network().onRoutesChanged({});
+#endif
 #ifdef CHIHARU_TAILSCALE
-    // First: its route changes restart the search.
     impl->stopTailscale();
 #endif
     stopStream();
     impl->collectEnded(true);
     impl->stopTask();
-    stopSearch();
+    impl->searchService = {}; // stops the search
 }
 
 std::expected<std::unique_ptr<Engine>, Engine::OpenError> Engine::open(const std::string& data_dir)
@@ -515,8 +515,13 @@ std::expected<std::unique_ptr<Engine>, Engine::OpenError> Engine::open(const std
     impl->settings  = detail::readSettings(impl->services.storage()).value_or(Settings{});
     impl->addresses = detail::readAddresses(impl->services.storage()).value_or(std::vector<std::string>{});
     auto engine = std::unique_ptr<Engine>(new Engine(std::move(impl)));
+    engine->impl->searchService = std::jthread([raw = engine.get()](std::stop_token stop) { raw->serveSearch(stop); });
+#ifdef CHIHARU_TUNNEL
+    // Consoles routed through the tunnel one by one are searched for by
+    // address, as if added by hand.
+    engine->impl->services.network().onRoutesChanged([raw = engine.get()] { raw->restartSearch(); });
+#endif
 #ifdef CHIHARU_TAILSCALE
-    engine->impl->onRoutesChanged = [raw = engine.get()] { raw->restartSearch(); };
     // Signed in before: back on the tailnet without asking.
     if (auto keys = detail::readTailscale(engine->impl->services.storage()); keys && !keys->node.empty())
     {
@@ -539,12 +544,64 @@ bool Engine::saveSettings(const Settings& settings)
     return detail::writeSettings(impl->services.storage(), settings);
 }
 
-void Engine::startSearch(NetworkListener listener)
+void Engine::watchNetwork(NetworkListener listener)
 {
-    std::scoped_lock control(impl->searchControl);
-    if (impl->searchThread.joinable())
-        return;
+    {
+        std::scoped_lock lock(impl->listenerMutex);
+        impl->listener = std::move(listener);
+        if (!impl->listener)
+            return;
+    }
+    std::scoped_lock lock(impl->serviceMutex);
+    impl->deliverWanted = true;
+    impl->serviceWake.notify_all();
+}
 
+void Engine::refreshSearch()
+{
+    restartSearch();
+}
+
+void Engine::restartSearch()
+{
+    std::scoped_lock lock(impl->serviceMutex);
+    impl->restartWanted = true;
+    impl->serviceWake.notify_all();
+}
+
+void Engine::serveSearch(std::stop_token stop)
+{
+    startSearch();
+    for (;;)
+    {
+        bool restart = false, deliver = false;
+        {
+            std::unique_lock lock(impl->serviceMutex);
+            impl->serviceWake.wait(lock, stop, [&] { return impl->restartWanted || impl->deliverWanted; });
+            if (stop.stop_requested())
+                break;
+            restart = std::exchange(impl->restartWanted, false);
+            deliver = std::exchange(impl->deliverWanted, false);
+        }
+        if (restart)
+        {
+            stopSearch();
+            startSearch();
+        }
+        // A new listener gets what is known now (a restart has just told
+        // it the saved consoles anyway).
+        else if (deliver)
+        {
+            std::scoped_lock lock(impl->listenerMutex);
+            if (impl->listener && impl->lastState)
+                impl->listener(*impl->lastState);
+        }
+    }
+    stopSearch();
+}
+
+void Engine::startSearch()
+{
     auto addresses = this->addresses();
     std::vector<std::string> cidrs;
     for (const auto& address : addresses)
@@ -557,18 +614,27 @@ void Engine::startSearch(NetworkListener listener)
     // Saved addresses were checked when added; a bad file only loses them.
     auto ranges = lc::consoles::SearchRanges::parse(cidrs, true).value_or(lc::consoles::SearchRanges{});
 
-    impl->searchListener = listener;
-    impl->report = std::make_unique<NetworkReport>(impl->core->consoles(), std::move(addresses), std::move(listener));
-    impl->report->start();
+    auto report = std::make_shared<NetworkReport>(impl->core->consoles(), std::move(addresses),
+        [impl = impl.get()](const NetworkState& state) {
+            std::scoped_lock lock(impl->listenerMutex);
+            impl->lastState = state;
+            if (impl->listener)
+                impl->listener(state);
+        });
+    {
+        std::scoped_lock lock(impl->reportMutex);
+        impl->report = report;
+    }
+    report->start();
     impl->searchStop.emplace();
-    impl->searchThread = std::jthread([this, ranges = std::move(ranges), token = impl->searchStop->token()] {
-        if (!impl->core->consoles().find_on_my_network(ranges, *impl->report, token))
-            impl->report->failed();
+    impl->searchThread = std::jthread([this, report, ranges = std::move(ranges), token = impl->searchStop->token()] {
+        if (!impl->core->consoles().find_on_my_network(ranges, *report, token))
+            report->failed();
     });
 
     // Each console nearby is timed every few seconds. Not while streaming:
     // nothing extra on the network then.
-    impl->pingThread = std::jthread([this, token = impl->searchStop->token()] {
+    impl->pingThread = std::jthread([this, report, token = impl->searchStop->token()] {
         using namespace std::chrono_literals;
         constexpr auto interval = 5s;
         constexpr auto step     = 100ms;
@@ -580,16 +646,16 @@ void Engine::startSearch(NetworkListener listener)
                 std::this_thread::sleep_for(step);
             pause = interval;
             if (!std::exchange(settled, true))
-                impl->report->settled();
+                report->settled();
             if (impl->streaming)
                 continue;
-            for (const auto& console : impl->report->nearbyNow())
+            for (const auto& console : report->nearbyNow())
             {
                 if (token.stop_requested() || impl->streaming)
                     break;
                 auto info = toInfo(*console);
                 if (!info.host.empty())
-                    impl->report->pinged(info.id, roundTrip(info.host, info.generation));
+                    report->pinged(info.id, roundTrip(impl->services.network(), info.host, info.generation));
             }
         }
     });
@@ -597,13 +663,11 @@ void Engine::startSearch(NetworkListener listener)
 
 void Engine::stopSearch()
 {
-    std::scoped_lock control(impl->searchControl);
     if (!impl->searchThread.joinable())
         return;
     impl->searchStop->request_stop();
     impl->searchThread.join();
     impl->pingThread.join();
-    impl->report.reset();
 }
 
 std::vector<std::string> Engine::addresses() const
@@ -653,15 +717,6 @@ bool Engine::removeAddress(const std::string& address)
     return true;
 }
 
-void Engine::restartSearch()
-{
-    std::scoped_lock control(impl->searchControl);
-    if (!impl->searchThread.joinable())
-        return;
-    auto listener = impl->searchListener;
-    stopSearch();
-    startSearch(std::move(listener));
-}
 
 std::optional<std::string> Engine::account() const
 {
@@ -771,15 +826,29 @@ void Engine::startStream(const std::string& console_id, StreamListener listener)
     // The same rule the list shows (overInternet): paired, and not among
     // the consoles answering here.
     bool nearby = false;
-    if (impl->report)
-        for (const auto& found : impl->report->nearbyNow())
+    std::shared_ptr<NetworkReport> report;
+    {
+        std::scoped_lock lock(impl->reportMutex);
+        report = impl->report;
+    }
+    if (report)
+        for (const auto& found : report->nearbyNow())
             nearby = nearby || found == console;
+
+    // Nearby through the tunnel is still away from home: the console's
+    // upload and the network in between are the same as through PSN.
+    bool tunnel = false;
+#ifdef CHIHARU_TUNNEL
+    if (nearby)
+        if (auto address = lc::platform::parse_ip_address(toInfo(*console).host))
+            tunnel = impl->services.network().carries(*address);
+#endif
 
     // Stereo sound: what the Switch puts out, so nothing needs mixing down.
     lc::play::Preferences preferences;
-    preferences.picture = picture(impl->settings, !nearby);
+    preferences.picture = picture(impl->settings, !nearby || tunnel);
     preferences.sound   = *lc::play::SoundRequest::create(lc::play::SoundRequest::stereo);
-    auto stream         = std::make_unique<detail::Stream>(listener, impl->settings, !nearby);
+    auto stream         = std::make_unique<detail::Stream>(listener, impl->settings, !nearby, tunnel);
     if (nearby)
     {
         auto started = impl->core->play().start_on_console(user, console, preferences, *stream, *stream);

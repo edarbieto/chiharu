@@ -12,6 +12,7 @@
 
 #include <libchiaking/platform/net/default.hpp>
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -30,6 +31,11 @@ class TunnelNetwork final : public lcp::NetworkProvider
     void attach(modules::Tunnel* tunnel);
     // What the tunnel reaches right now (empty while it is down).
     std::vector<modules::TunnelRoute> routes() const;
+    // Called on the network's own thread when routes() changes. Clearing
+    // it waits for a call under way.
+    void onRoutesChanged(std::function<void()> callback);
+    // Whether sockets to this destination go through the tunnel.
+    bool carries(const lcp::IpAddress& destination) const;
 
     lcp::SocketProvider& sockets() noexcept override;
     lcp::PollerProvider& pollers() noexcept override;

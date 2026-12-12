@@ -71,6 +71,7 @@
   "stats": {
     "at_home": "zu Hause",
     "through_psn": "über PSN",
+    "through_tailscale": "über Tailscale",
     "network": "Netzwerk",
     "frames": "Bilder",
     "this_side": "Auf der Switch",

@@ -29,7 +29,7 @@ namespace lc = libchiaking;
 class Stream final : public lc::media::MediaSink, public lc::play::SessionEvents
 {
   public:
-    Stream(Engine::StreamListener listener, const Settings& settings, bool overInternet);
+    Stream(Engine::StreamListener listener, const Settings& settings, bool overInternet, bool throughTunnel);
 
     ~Stream() override
     {
@@ -102,6 +102,7 @@ class Stream final : public lc::media::MediaSink, public lc::play::SessionEvents
   private:
     Engine::StreamListener listener;
     const bool overInternet;
+    const bool throughTunnel;
     std::mutex mutex;
     std::shared_ptr<lc::play::Session> session; // set right after start; guarded by mutex
     std::atomic<bool> reachedPlaying = false;

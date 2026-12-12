@@ -10,6 +10,8 @@
 #include <condition_variable>
 #include <cstdio>
 #include <mutex>
+#include <optional>
+#include <utility>
 #include <thread>
 
 namespace chiharu::tailscale {
@@ -76,7 +78,10 @@ struct Client::Impl
     Status status;
     NetMap netmap;
     std::unique_ptr<DataPlane> dataPlane; // once the node key is known
-    std::jthread homeUpdate;              // tells the server our relay
+    std::mutex announceMutex;
+    std::optional<std::pair<int, std::vector<Endpoint>>> announced; // not yet sent
+    bool announcing = false;
+    std::jthread homeUpdate; // tells the server our relay and endpoints
     std::jthread thread;
 
     void report()
@@ -206,26 +211,59 @@ struct Client::Impl
         return text;
     }
 
-    // A streamed map request no longer carries Hostinfo changes
-    // (capability 68): they go in a short request of their own.
-    void announceHome(int region)
+    // A streamed map request no longer carries Hostinfo or endpoint changes
+    // (capability 68): they go in a short request of their own. They come
+    // in bursts (relay, then the local address, then what STUN saw): one
+    // request at a time, each with the newest state, none cut short.
+    void announce(int region, const std::vector<Endpoint>& endpoints)
     {
-        homeUpdate = std::jthread([this, region](std::stop_token stop) {
-            auto* request = json_object_new_object();
-            json_object_object_add(request, "Version", json_object_new_int(capabilityVersion));
-            json_object_object_add(request, "NodeKey", json_object_new_string(nodeKeyText(node).c_str()));
-            json_object_object_add(request, "DiscoKey", json_object_new_string(("discokey:" + hex(disco.pub)).c_str()));
-            json_object_object_add(request, "OmitPeers", json_object_new_boolean(true));
-            json_object_object_add(request, "Stream", json_object_new_boolean(false));
-            json_object_object_add(request, "Hostinfo", json_tokener_parse(hostinfo(options.hostname, region).c_str()));
-            std::string body = json_object_to_json_string_ext(request, JSON_C_TO_STRING_PLAIN);
-            json_object_put(request);
-            ControlChannel channel;
-            ControlChannel::Response response;
-            std::string error;
-            if (!channel.open(options.control_host, machine, error)
-                || !channel.post("/machine/map", body, nodeKeyText(node), response, stop, error))
-                std::printf("tailscale: announcing the relay: %s\n", error.c_str());
+        std::scoped_lock lock(announceMutex);
+        announced = { region, endpoints };
+        if (announcing)
+            return;
+        announcing = true;
+        homeUpdate = std::jthread([this](std::stop_token stop) {
+            for (;;)
+            {
+                std::pair<int, std::vector<Endpoint>> state;
+                {
+                    std::scoped_lock lock(announceMutex);
+                    if (!announced || stop.stop_requested())
+                    {
+                        announcing = false;
+                        return;
+                    }
+                    state = std::move(*announced);
+                    announced.reset();
+                }
+                const auto& [region, endpoints] = state;
+                auto* request = json_object_new_object();
+                json_object_object_add(request, "Version", json_object_new_int(capabilityVersion));
+                json_object_object_add(request, "NodeKey", json_object_new_string(nodeKeyText(node).c_str()));
+                json_object_object_add(request, "DiscoKey", json_object_new_string(("discokey:" + hex(disco.pub)).c_str()));
+                json_object_object_add(request, "OmitPeers", json_object_new_boolean(true));
+                json_object_object_add(request, "Stream", json_object_new_boolean(false));
+                json_object_object_add(request, "Hostinfo", json_tokener_parse(hostinfo(options.hostname, region).c_str()));
+                if (!endpoints.empty())
+                {
+                    // EndpointTypes are only hints for the server: left out.
+                    auto* list = json_object_new_array();
+                    for (const auto& endpoint : endpoints)
+                    {
+                        auto text = ipText(endpoint.ip) + ":" + std::to_string(endpoint.port);
+                        json_object_array_add(list, json_object_new_string(text.c_str()));
+                    }
+                    json_object_object_add(request, "Endpoints", list);
+                }
+                std::string body = json_object_to_json_string_ext(request, JSON_C_TO_STRING_PLAIN);
+                json_object_put(request);
+                ControlChannel channel;
+                ControlChannel::Response response;
+                std::string error;
+                if (!channel.open(options.control_host, machine, error)
+                    || !channel.post("/machine/map", body, nodeKeyText(node), response, stop, error))
+                    std::printf("tailscale: announcing the relay and endpoints: %s\n", error.c_str());
+            }
         });
     }
 
@@ -299,11 +337,18 @@ Client::Client(Options options)
 {
     impl->options = std::move(options);
     impl->ensureIdentity();
-    impl->dataPlane = std::make_unique<DataPlane>(impl->node, [impl = impl.get()](int region) { impl->announceHome(region); });
+    impl->dataPlane = std::make_unique<DataPlane>(impl->node, impl->disco,
+        [impl = impl.get()](int region, const std::vector<Endpoint>& endpoints) { impl->announce(region, endpoints); });
     impl->thread  = std::jthread([impl = impl.get()](std::stop_token stop) { impl->run(stop); });
 }
 
-Client::~Client() = default;
+Client::~Client()
+{
+    // In this order: the map stream feeds the data plane, which announces.
+    impl->thread = {};
+    impl->dataPlane.reset();
+    impl->homeUpdate = {};
+}
 
 void Client::logout()
 {

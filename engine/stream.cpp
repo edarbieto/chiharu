@@ -31,9 +31,10 @@ StreamEvent toEvent(const lc::play::Outcome& outcome)
 
 } // namespace
 
-Stream::Stream(Engine::StreamListener listener, const Settings& settings, bool overInternet)
+Stream::Stream(Engine::StreamListener listener, const Settings& settings, bool overInternet, bool throughTunnel)
     : listener(std::move(listener))
     , overInternet(overInternet)
+    , throughTunnel(throughTunnel)
     , presenter(statistics, settings.frame_pacing)
     , decoder([this](std::uint16_t frame, int error) {
         std::shared_ptr<lc::play::Session> live;
@@ -169,7 +170,8 @@ StreamStats Stream::stats()
         }
     }
     auto stats          = statistics.read(figures);
-    stats.over_internet = overInternet;
+    stats.over_internet  = overInternet;
+    stats.through_tunnel = throughTunnel;
     return stats;
 }
 

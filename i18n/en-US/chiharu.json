@@ -71,6 +71,7 @@
   "stats": {
     "at_home": "at home",
     "through_psn": "through PSN",
+    "through_tailscale": "through Tailscale",
     "network": "Network",
     "frames": "Frames",
     "this_side": "This side",

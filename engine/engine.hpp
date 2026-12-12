@@ -14,6 +14,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -136,6 +137,7 @@ struct StreamStats
     std::uint32_t width = 0, height = 0, fps = 0;
     bool hevc           = false;
     bool over_internet  = false; // through PSN
+    bool through_tunnel = false; // through Tailscale
     float mbps          = 0; // video received
 
     // The network, as the session measures it; nullopt until it has.
@@ -239,11 +241,14 @@ class Engine
 
     // Callbacks below run on engine threads, never on the caller's.
 
-    // Searches the local network until stopSearch(), once per change, and
-    // measures the round trip to each console nearby every few seconds.
+    // The search runs on its own from open() on: it watches the network
+    // and measures the round trip to each console nearby every few
+    // seconds. The listener gets the current state at once and then each
+    // change; an empty one stops listening. Never waits for the search.
     using NetworkListener = std::function<void(const NetworkState&)>;
-    void startSearch(NetworkListener listener);
-    void stopSearch();
+    void watchNetwork(NetworkListener listener);
+    // Asks the network again at once, for a console just turned on.
+    void refreshSearch();
 
     // Addresses searched one by one besides the broadcast, for a console
     // a broadcast doesn't reach (another subnet, say). Saved; a change
@@ -316,7 +321,11 @@ class Engine
     bool drawVideo(const VideoTarget& target);
 
   private:
-    void restartSearch();
+    // On the search service's thread.
+    void serveSearch(std::stop_token stop);
+    void startSearch();
+    void stopSearch();
+    void restartSearch(); // any thread: asks the service
 
     struct Impl;
     explicit Engine(std::unique_ptr<Impl> impl);

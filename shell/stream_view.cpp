@@ -155,7 +155,8 @@ class StreamView : public brls::Box
         auto number = [](float value, int decimals) { return fmt::format("{:.{}f}", value, decimals); };
         std::snprintf(text, sizeof text, "%ux%u · %u fps · %s · %.1f Mbps · %s", stats->width, stats->height, stats->fps,
             stats->hevc ? "H.265" : "H.264", stats->mbps,
-            (stats->over_internet ? tr("stats/through_psn") : tr("stats/at_home")).c_str());
+            tr(stats->over_internet ? "stats/through_psn" : stats->through_tunnel ? "stats/through_tailscale" : "stats/at_home")
+                .c_str());
         lines.push_back({ {}, text });
 
         if (stats->round_trip_ms)

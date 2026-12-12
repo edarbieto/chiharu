@@ -71,6 +71,7 @@
   "stats": {
     "at_home": "en casa",
     "through_psn": "por PSN",
+    "through_tailscale": "por Tailscale",
     "network": "Red",
     "frames": "Cuadros",
     "this_side": "En la Switch",

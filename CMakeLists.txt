@@ -83,7 +83,7 @@ if (CHIHARU_TAILSCALE)
     add_library(chiharu_tailscale STATIC
         modules/tailscale/crypto.cpp modules/tailscale/link.cpp modules/tailscale/control.cpp
         modules/tailscale/netmap.cpp modules/tailscale/tailscale.cpp modules/tailscale/wireguard.cpp
-        modules/tailscale/derp.cpp modules/tailscale/dataplane.cpp)
+        modules/tailscale/derp.cpp modules/tailscale/dataplane.cpp modules/tailscale/disco.cpp)
     target_include_directories(chiharu_tailscale PUBLIC modules/tailscale modules)
     target_include_directories(chiharu_tailscale SYSTEM PRIVATE ${NX_DEPS}/curl/include ${NX_DEPS}/mbedtls/include
         ${NX_DEPS}/nghttp2/include ${NX_DEPS}/json-c/include)

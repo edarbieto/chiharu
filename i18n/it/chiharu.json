@@ -71,6 +71,7 @@
   "stats": {
     "at_home": "a casa",
     "through_psn": "tramite PSN",
+    "through_tailscale": "tramite Tailscale",
     "network": "Rete",
     "frames": "Fotogrammi",
     "this_side": "Sulla Switch",
