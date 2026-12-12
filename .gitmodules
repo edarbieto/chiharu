@@ -7,3 +7,6 @@
 [submodule "library/qrcodegen"]
 	path = library/qrcodegen
 	url = https://github.com/nayuki/QR-Code-generator.git
+[submodule "library/lwip"]
+	path = library/lwip
+	url = https://github.com/lwip-tcpip/lwip.git

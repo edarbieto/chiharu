@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 #include "engine.hpp"
+#include "platform.hpp"
 #include "stores.hpp"
 #include "stream.hpp"
 
+#ifdef CHIHARU_TAILSCALE
+#include <tailscale.hpp>
+#endif
+
 #include <libchiaking/chiaki_ng.hpp>
 #include <libchiaking/platform/crypto/libnx/provider.hpp>
-#include <libchiaking/platform/curl/services.hpp>
 #include <libchiaking/platform/runtime/random_provider.hpp>
 
 #include <curl/curl.h>
@@ -26,6 +30,7 @@
 #include <mutex>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <optional>
 #include <thread>
@@ -330,12 +335,13 @@ struct Engine::Impl
     // random, and the core borrows the services and stores.
     CurlCleanup curlCleanup; // first in, last out
     lc::platform::SystemSecureRandom random;
-    lc::platform::CurlPlatformServices services;
+    detail::Platform services;
     detail::SavedConsoles consoleStore{ services.storage() };
     detail::SavedUsers userStore{ services.storage() };
     detail::MemoryDatacenterStore datacenterStore;
     std::optional<lc::ChiakiNg> core;
 
+    std::recursive_mutex searchControl; // the search is restarted from other threads too
     std::optional<lc::platform::StopSource> searchStop;
     Engine::NetworkListener searchListener; // kept to restart the search
     std::unique_ptr<NetworkReport> report; // shared by the two threads below
@@ -355,6 +361,71 @@ struct Engine::Impl
     std::jthread endingThread;
     std::atomic<bool> ended = false;
 
+#ifdef CHIHARU_TAILSCALE
+    // Last in the struct, so it stops before curl is cleaned up.
+    std::mutex tailscaleMutex;
+    TailscaleStatus tailscaleStatus;         // guarded by tailscaleMutex
+    Engine::TailscaleListener tailscaleListener; // guarded by tailscaleMutex
+    std::unique_ptr<tailscale::Client> tailscale;
+    std::jthread tailscaleLeaving; // signing out talks to the server; the UI doesn't wait
+
+    void tailscaleChanged(const tailscale::Status& status)
+    {
+        TailscaleStatus copy;
+        copy.state     = static_cast<TailscaleStatus::State>(status.state);
+        copy.login_url = status.auth_url;
+        copy.error     = status.error;
+        copy.address   = status.address;
+        std::string routes;
+        for (const auto& route : status.routes)
+        {
+            copy.routes.push_back(route.text());
+            routes += " " + route.text();
+        }
+        std::printf("tailscale: state %d %s peers %d routes%s %s\n", static_cast<int>(status.state),
+            status.address.c_str(), status.peers, routes.c_str(), status.error.c_str());
+        bool newRoutes = false;
+        {
+            std::scoped_lock lock(tailscaleMutex);
+            newRoutes       = copy.routes != tailscaleStatus.routes;
+            tailscaleStatus = copy;
+            if (tailscaleListener)
+                tailscaleListener(copy);
+        }
+        // Single consoles routed through the tunnel are searched for by
+        // address, as if added by hand.
+        if (newRoutes && onRoutesChanged)
+            onRoutesChanged();
+    }
+    std::function<void()> onRoutesChanged;
+
+    void stopTailscale()
+    {
+        services.network().attach(nullptr);
+        tailscaleLeaving = {};
+        tailscale.reset();
+    }
+
+    void startTailscale(const tailscale::Identity& identity)
+    {
+        tailscaleLeaving = {};
+        tailscale::Options options;
+        options.identity      = identity;
+        options.save_identity = [this](const tailscale::Identity& saved) {
+            detail::TailscaleKeys keys;
+            if (!saved.empty())
+                keys = { tailscale::hexKey(saved.machine), tailscale::hexKey(saved.node) };
+            if (!detail::writeTailscale(services.storage(), keys))
+                std::printf("tailscale: keys not saved\n");
+        };
+        options.status_changed = [this](const tailscale::Status& status) { tailscaleChanged(status); };
+        tailscale = std::make_unique<tailscale::Client>(std::move(options));
+        services.network().attach(tailscale.get());
+    }
+
+
+#endif
+
     // False while the last stream is still ending.
     bool collectEnded(bool wait)
     {
@@ -369,8 +440,7 @@ struct Engine::Impl
     Settings settings;
 
     explicit Impl(const std::string& data_dir)
-        : services(data_dir, "chiharu", "engine",
-              std::make_unique<lc::platform::libnx::LibnxCryptoProvider>(random))
+        : services(data_dir, std::make_unique<lc::platform::libnx::LibnxCryptoProvider>(random))
     {
     }
 
@@ -407,6 +477,10 @@ Engine::Engine(std::unique_ptr<Impl> impl)
 
 Engine::~Engine()
 {
+#ifdef CHIHARU_TAILSCALE
+    // First: its route changes restart the search.
+    impl->stopTailscale();
+#endif
     stopStream();
     impl->collectEnded(true);
     impl->stopTask();
@@ -440,7 +514,18 @@ std::expected<std::unique_ptr<Engine>, Engine::OpenError> Engine::open(const std
     // Unreadable settings aren't worth refusing to start over: defaults.
     impl->settings  = detail::readSettings(impl->services.storage()).value_or(Settings{});
     impl->addresses = detail::readAddresses(impl->services.storage()).value_or(std::vector<std::string>{});
-    return std::unique_ptr<Engine>(new Engine(std::move(impl)));
+    auto engine = std::unique_ptr<Engine>(new Engine(std::move(impl)));
+#ifdef CHIHARU_TAILSCALE
+    engine->impl->onRoutesChanged = [raw = engine.get()] { raw->restartSearch(); };
+    // Signed in before: back on the tailnet without asking.
+    if (auto keys = detail::readTailscale(engine->impl->services.storage()); keys && !keys->node.empty())
+    {
+        tailscale::Identity identity;
+        if (tailscale::keyFromHex(keys->machine, identity.machine) && tailscale::keyFromHex(keys->node, identity.node))
+            engine->impl->startTailscale(identity);
+    }
+#endif
+    return engine;
 }
 
 Settings Engine::settings() const
@@ -456,6 +541,7 @@ bool Engine::saveSettings(const Settings& settings)
 
 void Engine::startSearch(NetworkListener listener)
 {
+    std::scoped_lock control(impl->searchControl);
     if (impl->searchThread.joinable())
         return;
 
@@ -463,6 +549,11 @@ void Engine::startSearch(NetworkListener listener)
     std::vector<std::string> cidrs;
     for (const auto& address : addresses)
         cidrs.push_back(address + "/32");
+#ifdef CHIHARU_TUNNEL
+    for (const auto& route : impl->services.network().routes())
+        if (route.bits == 32)
+            cidrs.push_back(lc::platform::to_string(lc::platform::IpAddress::from_ipv4_number(route.address)) + "/32");
+#endif
     // Saved addresses were checked when added; a bad file only loses them.
     auto ranges = lc::consoles::SearchRanges::parse(cidrs, true).value_or(lc::consoles::SearchRanges{});
 
@@ -506,6 +597,7 @@ void Engine::startSearch(NetworkListener listener)
 
 void Engine::stopSearch()
 {
+    std::scoped_lock control(impl->searchControl);
     if (!impl->searchThread.joinable())
         return;
     impl->searchStop->request_stop();
@@ -563,6 +655,7 @@ bool Engine::removeAddress(const std::string& address)
 
 void Engine::restartSearch()
 {
+    std::scoped_lock control(impl->searchControl);
     if (!impl->searchThread.joinable())
         return;
     auto listener = impl->searchListener;
@@ -760,6 +853,50 @@ void Engine::pauseInput(bool paused)
 bool Engine::drawVideo(const VideoTarget& target)
 {
     return impl->stream && impl->stream->drawVideo(target);
+}
+
+bool Engine::hasTailscale()
+{
+#ifdef CHIHARU_TAILSCALE
+    return true;
+#else
+    return false;
+#endif
+}
+
+void Engine::watchTailscale(TailscaleListener listener)
+{
+#ifdef CHIHARU_TAILSCALE
+    std::scoped_lock lock(impl->tailscaleMutex);
+    impl->tailscaleListener = std::move(listener);
+    if (impl->tailscaleListener)
+        impl->tailscaleListener(impl->tailscaleStatus);
+#else
+    if (listener)
+        listener(TailscaleStatus{});
+#endif
+}
+
+void Engine::tailscaleSignIn()
+{
+#ifdef CHIHARU_TAILSCALE
+    if (impl->tailscale)
+        return;
+    // (A sign-out still talking to the server would forget the new keys
+    // after they are saved: startTailscale waits for it.)
+    impl->startTailscale({});
+#endif
+}
+
+void Engine::tailscaleSignOut()
+{
+#ifdef CHIHARU_TAILSCALE
+    if (!impl->tailscale)
+        return;
+    impl->services.network().attach(nullptr);
+    impl->tailscaleLeaving = std::jthread([client = std::move(impl->tailscale)] { client->logout(); });
+    impl->tailscaleChanged({});
+#endif
 }
 
 } // namespace chiharu

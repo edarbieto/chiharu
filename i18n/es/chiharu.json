@@ -121,5 +121,19 @@
     "expired": "Los códigos de inicio de sesión caducaron. Inténtalo de nuevo.",
     "network": "No se pudo llegar a PSN. Revisa la conexión.",
     "failed": "El inicio de sesión falló."
+  },
+  "tailscale": {
+    "title": "Tailscale",
+    "off": "Apagado",
+    "connecting": "Conectando...",
+    "waiting": "Esperando aprobación",
+    "retrying": "Reintentando",
+    "scan": "Escanea con tu teléfono y aprueba para agregar esta Switch a tu tailnet.",
+    "connected": "En tu tailnet como {}",
+    "reaches": "Llega a {}",
+    "no_routes": "Ningún dispositivo de tu tailnet comparte todavía una red de casa. En el de casa, publica su red como subnet route y apruébala.",
+    "sign_out_question": "¿Quitar esta Switch de tu tailnet?",
+    "sign_out": "Quitar",
+    "help": "Fuera de casa, un dispositivo de tu tailnet en casa (con tu red de casa como subnet route aprobada) permite a Chiharu llegar a la consola como si estuvieras en casa: conecta más rápido que por PSN."
   }
 }

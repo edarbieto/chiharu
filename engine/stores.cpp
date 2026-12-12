@@ -47,6 +47,12 @@ const lc::platform::RecordName& addressesRecord()
     return name;
 }
 
+const lc::platform::RecordName& tailscaleRecord()
+{
+    static const auto name = *lc::platform::RecordName::parse("chiharu/tailscale");
+    return name;
+}
+
 const lc::platform::RecordName& usersRecord()
 {
     static const auto name = *lc::platform::RecordName::parse("chiharu/users");
@@ -734,6 +740,32 @@ bool writeAddresses(lc::platform::RecordStore& records, const std::vector<std::s
     for (const auto& address : addresses)
         out.key("address").field(address).end();
     return records.write_atomic(addressesRecord(), out.bytes()).has_value();
+}
+
+std::optional<TailscaleKeys> readTailscale(lc::platform::RecordStore& records)
+{
+    return readRecord<TailscaleKeys>(records, tailscaleRecord(), [](std::string_view text) -> std::optional<TailscaleKeys> {
+        TailscaleKeys keys;
+        bool read = forEachRow(text, [&](std::string_view key, Fields& fields) {
+            if (key == "machine")
+                keys.machine = fields.text();
+            else if (key == "node")
+                keys.node = fields.text();
+            return true;
+        });
+        return read ? std::optional(keys) : std::nullopt;
+    });
+}
+
+bool writeTailscale(lc::platform::RecordStore& records, const TailscaleKeys& keys)
+{
+    Writer out;
+    if (!keys.node.empty())
+    {
+        out.key("machine").field(keys.machine).end();
+        out.key("node").field(keys.node).end();
+    }
+    return records.write_atomic(tailscaleRecord(), out.bytes()).has_value();
 }
 
 } // namespace chiharu::detail

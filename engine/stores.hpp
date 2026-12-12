@@ -92,6 +92,16 @@ bool writeSettings(lc::platform::RecordStore& records, const Settings& settings)
 std::optional<std::vector<std::string>> readAddresses(lc::platform::RecordStore& records);
 bool writeAddresses(lc::platform::RecordStore& records, const std::vector<std::string>& addresses);
 
+// This device's Tailscale keys, as hex: empty when not signed in. Clear
+// text like the rest (see the top of this file).
+struct TailscaleKeys
+{
+    std::string machine;
+    std::string node;
+};
+std::optional<TailscaleKeys> readTailscale(lc::platform::RecordStore& records);
+bool writeTailscale(lc::platform::RecordStore& records, const TailscaleKeys& keys);
+
 // Datacenter measurements are a cache the core can rebuild: memory only.
 class MemoryDatacenterStore final : public lc::play::DatacenterStore
 {

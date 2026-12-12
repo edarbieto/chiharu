@@ -126,7 +126,63 @@ class SignInDialog : public TaskDialog
     }
 };
 
+class TailscaleDialog : public TaskDialog
+{
+  public:
+    TailscaleDialog(chiharu::Engine& engine, std::function<void()> changed)
+        : TaskDialog(engine, tr("tailscale/connecting"))
+        , changed(std::move(changed))
+    {
+        qr = new QrCode(320);
+        qr->setMarginTop(20);
+        addView(qr);
+        engine.tailscaleSignIn();
+        engine.watchTailscale(
+            [this](const chiharu::TailscaleStatus& status) { later([this, status] { show(status); }); });
+    }
+
+    ~TailscaleDialog() override
+    {
+        engine.watchTailscale({});
+        if (!connected)
+            engine.tailscaleSignOut();
+        changed();
+    }
+
+  private:
+    QrCode* qr;
+    std::function<void()> changed;
+    bool connected = false;
+
+    void show(const chiharu::TailscaleStatus& now)
+    {
+        using State = chiharu::TailscaleStatus::State;
+        switch (now.state)
+        {
+            case State::needs_login:
+                status->setText(tr("tailscale/scan"));
+                qr->setText(now.login_url);
+                break;
+            case State::connected:
+                connected = true;
+                finish();
+                break;
+            case State::failed:
+                status->setText(tr("tailscale/retrying") + "\n" + now.error);
+                break;
+            case State::off:
+            case State::connecting:
+                break;
+        }
+    }
+};
+
 } // namespace
+
+void openTailscaleSignIn(chiharu::Engine& engine, std::function<void()> changed)
+{
+    (new TailscaleDialog(engine, std::move(changed)))->open();
+}
 
 void openSignIn(chiharu::Engine& engine, std::function<void()> signedIn)
 {

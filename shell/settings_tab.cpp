@@ -97,6 +97,72 @@ brls::DetailCell* textCell(const std::string& title, const std::string& detail, 
 
 } // namespace
 
+// The Tailscale row follows the engine's status; the sign-in dialog takes
+// the engine's one listener while open and hands it back here.
+static void watchTailscale(brls::DetailCell* cell, chiharu::Engine& engine,
+    std::shared_ptr<chiharu::TailscaleStatus> last)
+{
+    engine.watchTailscale([cell, last](const chiharu::TailscaleStatus& status) {
+        brls::sync([cell, last, status] {
+            using State = chiharu::TailscaleStatus::State;
+            *last = status;
+            switch (status.state)
+            {
+                case State::off:
+                    cell->setDetailText(tr("tailscale/off"));
+                    break;
+                case State::connecting:
+                    cell->setDetailText(tr("tailscale/connecting"));
+                    break;
+                case State::needs_login:
+                    cell->setDetailText(tr("tailscale/waiting"));
+                    break;
+                case State::connected:
+                    cell->setDetailText(status.address);
+                    break;
+                case State::failed:
+                    cell->setDetailText(tr("tailscale/retrying"));
+                    break;
+            }
+        });
+    });
+}
+
+static brls::DetailCell* tailscaleCell(chiharu::Engine& engine)
+{
+    auto* cell = new brls::DetailCell();
+    cell->setText(tr("tailscale/title"));
+    auto last = std::make_shared<chiharu::TailscaleStatus>();
+    watchTailscale(cell, engine, last);
+    cell->registerClickAction([cell, last, &engine](brls::View*) {
+        using State = chiharu::TailscaleStatus::State;
+        auto rewatch = [cell, last, &engine] { watchTailscale(cell, engine, last); };
+        if (last->state == State::off || last->state == State::needs_login)
+        {
+            openTailscaleSignIn(engine, rewatch);
+            return true;
+        }
+        std::string text;
+        if (last->state == State::connected)
+        {
+            text = tr("tailscale/connected", last->address) + "\n";
+            std::string routes;
+            for (const auto& route : last->routes)
+                routes += (routes.empty() ? "" : ", ") + route;
+            text += routes.empty() ? tr("tailscale/no_routes") : tr("tailscale/reaches", routes);
+        }
+        else
+            text = last->state == State::failed ? tr("tailscale/retrying") + "\n" + last->error : tr("tailscale/connecting");
+        text += "\n\n" + tr("tailscale/sign_out_question");
+        auto* dialog = new brls::Dialog(text);
+        dialog->addButton(tr("app/cancel"), [] {});
+        dialog->addButton(tr("tailscale/sign_out"), [&engine] { engine.tailscaleSignOut(); });
+        dialog->open();
+        return true;
+    });
+    return cell;
+}
+
 static void showAccount(brls::DetailCell* cell, chiharu::Engine& engine)
 {
     auto account = engine.account();
@@ -128,7 +194,10 @@ brls::View* createSettingsTab(chiharu::Engine& engine)
         { { "2 Mbps", 2000 }, { "3 Mbps", 3000 }, { "5 Mbps", 5000 }, { "8 Mbps", 8000 }, { "10 Mbps", 10000 },
             { "15 Mbps", 15000 } },
         &Settings::away_bitrate_kbps));
-    list->addView(textCell(tr("settings/away_help"), "", tr("settings/away_help_text")));
+    list->addView(textCell(tr("settings/away_help"), "",
+        tr("settings/away_help_text") + (chiharu::Engine::hasTailscale() ? "\n\n" + tr("tailscale/help") : "")));
+    if (chiharu::Engine::hasTailscale())
+        list->addView(tailscaleCell(engine));
 
     list->addView(header(tr("settings/controls")));
     list->addView(toggle(engine, tr("settings/swap_buttons"), &Settings::swap_buttons));

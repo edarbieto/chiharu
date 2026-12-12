@@ -22,6 +22,9 @@ brls::View* createSettingsTab(chiharu::Engine& engine);
 
 // Opens the PSN sign-in dialog; signedIn runs on the UI thread on success.
 void openSignIn(chiharu::Engine& engine, std::function<void()> signedIn);
+// Joins the tailnet: a QR code to approve this device, closing once it is
+// connected. Closed before that, the device leaves the tailnet again.
+void openTailscaleSignIn(chiharu::Engine& engine, std::function<void()> changed);
 
 void showMessage(const std::string& text);
 

@@ -121,5 +121,19 @@
     "expired": "Die Anmeldecodes sind abgelaufen. Versuche es erneut.",
     "network": "PSN ist nicht erreichbar. Prüfe die Verbindung.",
     "failed": "Anmeldung fehlgeschlagen."
+  },
+  "tailscale": {
+    "title": "Tailscale",
+    "off": "Aus",
+    "connecting": "Verbinde...",
+    "waiting": "Wartet auf Freigabe",
+    "retrying": "Neuer Versuch",
+    "scan": "Scanne mit deinem Handy und gib frei, um diese Switch zu deinem Tailnet hinzuzufügen.",
+    "connected": "In deinem Tailnet als {}",
+    "reaches": "Erreicht {}",
+    "no_routes": "Noch teilt kein Gerät in deinem Tailnet ein Heimnetz. Gib auf dem Gerät zu Hause sein Netz als Subnet-Route frei und bestätige sie.",
+    "sign_out_question": "Diese Switch aus deinem Tailnet entfernen?",
+    "sign_out": "Entfernen",
+    "help": "Unterwegs lässt ein Gerät zu Hause in deinem Tailnet (mit deinem Heimnetz als bestätigter Subnet-Route) Chiharu die Konsole wie zu Hause erreichen: schneller verbunden als über PSN."
   }
 }

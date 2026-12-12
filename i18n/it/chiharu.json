@@ -121,5 +121,19 @@
     "expired": "I codici di accesso sono scaduti. Riprova.",
     "network": "Impossibile raggiungere PSN. Controlla la connessione.",
     "failed": "Accesso non riuscito."
+  },
+  "tailscale": {
+    "title": "Tailscale",
+    "off": "Disattivato",
+    "connecting": "Connessione...",
+    "waiting": "In attesa di approvazione",
+    "retrying": "Nuovo tentativo",
+    "scan": "Scansiona con il telefono e approva per aggiungere questa Switch alla tua tailnet.",
+    "connected": "Nella tua tailnet come {}",
+    "reaches": "Raggiunge {}",
+    "no_routes": "Nessun dispositivo della tua tailnet condivide ancora una rete di casa. Su quello di casa, annuncia la sua rete come subnet route e approvala.",
+    "sign_out_question": "Rimuovere questa Switch dalla tua tailnet?",
+    "sign_out": "Rimuovi",
+    "help": "Fuori casa, un dispositivo di casa nella tua tailnet (con la rete di casa come subnet route approvata) permette a Chiharu di raggiungere la console come se fossi a casa: si connette più in fretta che tramite PSN."
   }
 }

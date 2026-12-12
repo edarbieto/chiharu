@@ -201,6 +201,25 @@ struct VideoTarget
     std::function<void(DkCmdBuf, std::uint32_t slot, const DkImageDescriptor&)> writeImage;
 };
 
+// This device on the user's tailnet (Tailscale), reaching their home
+// network from away through a device there that routes it.
+struct TailscaleStatus
+{
+    enum class State
+    {
+        off,         // not signed in
+        connecting,
+        needs_login, // login_url is where to approve this device
+        connected,
+        failed,      // retrying on its own; error says why
+    };
+    State state = State::off;
+    std::string login_url;
+    std::string error;
+    std::string address;             // this device's, once connected
+    std::vector<std::string> routes; // networks reachable through the tailnet, "192.168.1.0/24"
+};
+
 class Engine
 {
   public:
@@ -254,6 +273,18 @@ class Engine
     void startPairing(const std::string& console_id, const std::string& pin, PairDone done);
 
     void cancelTask();
+
+    // Whether this build has Tailscale at all.
+    static bool hasTailscale();
+    // Calls listener at once and on every change until replaced (an empty
+    // listener stops it).
+    using TailscaleListener = std::function<void(const TailscaleStatus&)>;
+    void watchTailscale(TailscaleListener listener);
+    // Joins the tailnet: the status asks for approval at a URL the first
+    // time. Once approved, it reconnects on every start until signed out.
+    void tailscaleSignIn();
+    // Removes this device from the tailnet.
+    void tailscaleSignOut();
 
     // Plays on a paired console: on this network when it answers here,
     // through PSN when not (see overInternet). Events arrive on an engine

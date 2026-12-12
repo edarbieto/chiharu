@@ -4,6 +4,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <string_view>
 
 #ifdef DEBUG
 #include <arpa/inet.h>
@@ -83,10 +84,18 @@ static void routeLog()
 }
 #endif
 
-int main()
+int main(int argc, char** argv)
 {
 #ifdef DEBUG
     routeLog();
+    // nxlink chiharu.nro --force-tunnel: the tunnel even at home, to test
+    // it with the log at hand.
+    for (int i = 1; i < argc; ++i)
+        if (std::string_view(argv[i]) == "--force-tunnel")
+            setenv("CHIHARU_FORCE_TUNNEL", "1", 1);
+#else
+    (void)argc;
+    (void)argv;
 #endif
     if (!brls::Application::init())
     {

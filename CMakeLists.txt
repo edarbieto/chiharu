@@ -75,6 +75,46 @@ target_link_libraries(ffmpeg INTERFACE
 target_link_libraries(chiharu_engine PRIVATE
     libchiaking_chiaki_ng libchiaking_crypto_libnx libchiaking_curl libchiaking_media_opus ffmpeg deko3d)
 
+# Tailscale: this device on the user's tailnet. Our own code; it uses the
+# deps' mbedtls (X25519, ChaCha20-Poly1305), nghttp2 and json-c, and curl
+# (linked through the core).
+option(CHIHARU_TAILSCALE "Reach the home network through Tailscale" ON)
+if (CHIHARU_TAILSCALE)
+    add_library(chiharu_tailscale STATIC
+        modules/tailscale/crypto.cpp modules/tailscale/link.cpp modules/tailscale/control.cpp
+        modules/tailscale/netmap.cpp modules/tailscale/tailscale.cpp modules/tailscale/wireguard.cpp
+        modules/tailscale/derp.cpp modules/tailscale/dataplane.cpp)
+    target_include_directories(chiharu_tailscale PUBLIC modules/tailscale modules)
+    target_include_directories(chiharu_tailscale SYSTEM PRIVATE ${NX_DEPS}/curl/include ${NX_DEPS}/mbedtls/include
+        ${NX_DEPS}/nghttp2/include ${NX_DEPS}/json-c/include)
+    set_target_properties(chiharu_tailscale PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+    target_compile_options(chiharu_tailscale PRIVATE -Wall -Wextra -ffunction-sections -fdata-sections)
+    target_link_libraries(chiharu_tailscale PRIVATE ${NX_DEPS}/json-c/lib/libjson-c.a
+        ${NX_DEPS}/nghttp2/lib/libnghttp2.a ${NX_DEPS}/curl/lib/libcurl.a ${NX_DEPS}/mbedtls/lib/libmbedcrypto.a)
+    target_compile_definitions(chiharu_tailscale PRIVATE $<$<CONFIG:Debug>:CHIHARU_TAILSCALE_TRACE>)
+    target_link_libraries(chiharu_engine PRIVATE chiharu_tailscale)
+    target_compile_definitions(chiharu_engine PRIVATE CHIHARU_TAILSCALE $<$<CONFIG:Debug>:DEBUG>)
+    set(CHIHARU_TUNNEL ON)
+endif ()
+
+# A tunnel module brings the engine's tunnel network: lwIP (third-party C,
+# built apart without our warnings) and the routing NetworkProvider.
+if (CHIHARU_TUNNEL)
+    set(LWIP_DIR ${CMAKE_CURRENT_SOURCE_DIR}/library/lwip)
+    add_library(lwip STATIC
+        ${LWIP_DIR}/src/core/init.c ${LWIP_DIR}/src/core/def.c ${LWIP_DIR}/src/core/inet_chksum.c
+        ${LWIP_DIR}/src/core/ip.c ${LWIP_DIR}/src/core/mem.c ${LWIP_DIR}/src/core/memp.c
+        ${LWIP_DIR}/src/core/netif.c ${LWIP_DIR}/src/core/pbuf.c ${LWIP_DIR}/src/core/tcp.c
+        ${LWIP_DIR}/src/core/tcp_in.c ${LWIP_DIR}/src/core/tcp_out.c ${LWIP_DIR}/src/core/timeouts.c
+        ${LWIP_DIR}/src/core/udp.c ${LWIP_DIR}/src/core/ipv4/icmp.c ${LWIP_DIR}/src/core/ipv4/ip4.c
+        ${LWIP_DIR}/src/core/ipv4/ip4_addr.c ${LWIP_DIR}/src/core/ipv4/ip4_frag.c)
+    target_include_directories(lwip SYSTEM PUBLIC ${LWIP_DIR}/src/include engine/lwip)
+    target_sources(chiharu_engine PRIVATE engine/tunnel_network.cpp)
+    target_include_directories(chiharu_engine PRIVATE modules)
+    target_link_libraries(chiharu_engine PRIVATE lwip)
+    target_compile_definitions(chiharu_engine PRIVATE CHIHARU_TUNNEL)
+endif ()
+
 # QR codes for PSN sign-in. Third-party C: built apart, without our warnings.
 add_library(qrcodegen STATIC library/qrcodegen/c/qrcodegen.c)
 target_include_directories(qrcodegen SYSTEM PUBLIC library/qrcodegen/c)

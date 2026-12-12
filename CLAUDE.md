@@ -38,7 +38,8 @@ Known latency sources on Switch, to keep in mind from day one:
   for presenting video.
 - **License: AGPLv3**, because the core is AGPLv3. Source stays public.
 - **Third-party code lives under `library/` as git submodules**
-  (`library/borealis`, `library/libchiaki-core`, `library/qrcodegen`).
+  (`library/borealis`, `library/libchiaki-core`, `library/qrcodegen`,
+  `library/lwip`).
 - **libchiaki-core is an upstream submodule and is never patched.** Updating
   it means moving the submodule and adapting to API changes. If something is
   missing, send it upstream or solve it with the core's providers.
@@ -173,6 +174,25 @@ Known latency sources on Switch, to keep in mind from day one:
 - **No UI sounds.** The borealis fork turned them off ("temporarily",
   2023) after crashes, and they would share audren with the stream;
   turning them on means patching borealis. Decided to leave them off.
+- **Tailscale is our own code** (`modules/tailscale`), written from the
+  protocol: libts3ds and MicroLink were read as references only. It speaks
+  ts2021 to the control server (Noise IK over HTTP/1.1 upgrade on port 80,
+  then HTTP/2 with nghttp2), capability version 115, and WireGuard to peers,
+  through DERP relays until a direct path exists. Sign-in is a QR of the
+  login URL, as for PSN. Keys persist in the `chiharu/tailscale` record;
+  the node is "chiharu", OS "other", OSVersion "Nintendo Switch". Use
+  case: a tailnet node advertising the console's address as a subnet
+  route (a /32 is fine).
+- **Routing to the tunnel is per destination**: the engine's
+  `TunnelNetwork` (a `NetworkProvider`) sends a socket through the tunnel
+  when its destination is on a tunnel route and not on a network this
+  Switch is on, and through the system's sockets otherwise; at home the
+  console is always reached directly. TCP/IP inside the tunnel is lwIP
+  (`library/lwip`, a submodule at STABLE-2_2_1, NO_SYS, one lock). /32
+  routes are searched for as consoles added by address. Debug builds take
+  `nxlink chiharu.nro -- --force-tunnel` to use the tunnel even at home.
+- **A WireGuard-only module is deferred**: no public endpoint reaches the
+  console at home; Tailscale covers the case.
 - **Layers, dependencies only point down:**
 
   ```
@@ -296,6 +316,11 @@ packets; ~20 ms inside the Switch as at home. At 1080p and 15 Mbps it was
 smooth for 5 s, then ~3 s behind. Through PSN from home, the stream runs
 as locally (round trip 2-5 ms).
 
+Tailscale through a DERP relay (same day, forced at home, 720p60): the
+stream starts and runs at 50-59 fps, round trip ~145 ms (the relay is in
+another city), audio drops often and one 1 s loss burst. Usable for menus,
+not for play: a direct path is needed.
+
 Gotcha: an `.nro` runs inside hbmenu's process, so services it leaves
 open stay open after it quits. curl's libnx TLS backend opens csrng (and
 ssl) in `curl_global_init`, which the core runs once, and closes them
@@ -326,6 +351,8 @@ alignment, not the block height.)
 
 ## Pending
 
+- Tailscale: a direct UDP path (disco, STUN), the round trip for consoles
+  through the tunnel, and a README section once the latency is good.
 - Have a native speaker review the German, French and Italian strings.
 
 ## Testing on the Switch

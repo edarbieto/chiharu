@@ -121,5 +121,19 @@
     "expired": "The sign-in codes expired. Try again.",
     "network": "Could not reach PSN. Check the connection.",
     "failed": "Sign-in failed."
+  },
+  "tailscale": {
+    "title": "Tailscale",
+    "off": "Off",
+    "connecting": "Connecting...",
+    "waiting": "Waiting for approval",
+    "retrying": "Retrying",
+    "scan": "Scan with your phone and approve to add this Switch to your tailnet.",
+    "connected": "On your tailnet as {}",
+    "reaches": "Reaches {}",
+    "no_routes": "No device on your tailnet shares a home network yet. On the one at home, advertise its network as a subnet route and approve it.",
+    "sign_out_question": "Remove this Switch from your tailnet?",
+    "sign_out": "Remove",
+    "help": "Away from home, a device at home on your tailnet (with your home network as an approved subnet route) lets Chiharu reach the console as if it were at home: quicker to connect than through PSN."
   }
 }
