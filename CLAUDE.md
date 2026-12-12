@@ -365,7 +365,6 @@ alignment, not the block height.)
 
 ## Pending
 
-- Tailscale: a README section (setup with a subnet router).
 - Have a native speaker review the German, French and Italian strings.
 
 ## Testing on the Switch

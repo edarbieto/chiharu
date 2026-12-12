@@ -112,7 +112,7 @@
     "about": "À propos",
     "version": "Version",
     "licenses": "Licences",
-    "licenses_text": "Chiharu est un logiciel libre sous GNU AGPL, version 3. Son code source est public.\n\nUtilise :\n· le cœur de chiaki-ng : AGPLv3\n· borealis : Apache 2.0\n· FFmpeg : GPLv3 ou ultérieure\n· Opus : BSD\n· curl : licence curl\n· Mbed TLS : Apache 2.0\n· QR Code generator (Nayuki), nghttp2, fmt, yoga : MIT\n· libnx, deko3d : ISC et zlib\n\nPlayStation est une marque de Sony Interactive Entertainment. Chiharu n'est pas affilié à Sony."
+    "licenses_text": "Chiharu est un logiciel libre sous GNU AGPL, version 3. Son code source est public.\n\nUtilise :\n· le cœur de chiaki-ng : AGPLv3\n· borealis : Apache 2.0\n· FFmpeg : GPLv3 ou ultérieure\n· Opus, lwIP : BSD\n· curl : licence curl\n· Mbed TLS : Apache 2.0\n· QR Code generator (Nayuki), nghttp2, json-c, fmt, yoga : MIT\n· libnx, deko3d : ISC et zlib\n\nPlayStation est une marque de Sony Interactive Entertainment. Chiharu n'est pas affilié à Sony."
   },
   "account": {
     "preparing": "Préparation de la connexion...",

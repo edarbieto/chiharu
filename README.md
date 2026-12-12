@@ -10,7 +10,7 @@ thousand autumns").
 
 ## Features
 
-- PS5 and PS4, at home and away from home (through PSN).
+- PS5 and PS4, at home and away from home (through PSN or Tailscale).
 - Up to 1080p at 60 fps, H.264 or H.265, decoded in hardware.
 - Stereo sound.
 - Motion controls, a touchpad on the touch screen, and rumble and haptics
@@ -60,6 +60,36 @@ console, turn on:
 Connecting takes 30 to 45 seconds. The console sends through your home's
 upload, so away from home has its own resolution and bitrate (720p and 5
 Mbps by default). If the picture falls behind, lower them.
+
+## Through Tailscale
+
+If you use [Tailscale](https://tailscale.com), a device at home on your
+tailnet can let the Switch reach the console as if it were at home: it
+connects in seconds instead of going through PSN.
+
+1. On a device at home that stays on (a server, a Raspberry Pi), share
+   the console's address with your tailnet as a subnet route, then
+   approve the route in the admin console:
+
+   ```
+   sudo tailscale set --advertise-routes=192.168.1.50/32
+   ```
+
+   Linux also needs IP forwarding turned on; see Tailscale's subnet
+   router guide. A whole network (`192.168.1.0/24`) works too, but then
+   add the console in Chiharu by its address: only single addresses are
+   searched for through the tunnel.
+2. In Chiharu: Settings > Away from home > Tailscale. Scan the QR code
+   with your phone and approve the Switch.
+
+Away from home, the console then shows up in the list as if nearby, and
+plays with the away-from-home resolution and bitrate. At home, the
+console is reached directly, never through the tunnel.
+
+Chiharu looks for a direct path to the device at home; when the networks
+in between allow none, packets go through a Tailscale relay, which adds
+delay (over 100 ms when the relay is far away). Chiharu carries IPv4
+only.
 
 ## Tips
 
