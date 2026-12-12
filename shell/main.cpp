@@ -38,6 +38,9 @@ extern "C" Result __wrap_svcOutputDebugString(const char* text, u64 size)
 // the log has nowhere to go: it goes to the SD card, and the next run
 // through nxlink shows it first.
 static constexpr const char* awayLog = "sdmc:/switch/chiharu/log.txt";
+// Where a printed log is kept: printing it doesn't tell whether anyone on
+// the other end received it.
+static constexpr const char* printedLog = "sdmc:/switch/chiharu/log.old.txt";
 
 // stdout and stderr, from every thread, write through the standard
 // streams' devices: replacing those two sends both into one file. Opening
@@ -78,7 +81,8 @@ static void routeLog()
         while (std::fgets(line, sizeof line, previous))
             std::fputs(line, stderr);
         std::fclose(previous);
-        std::remove(awayLog);
+        std::remove(printedLog);
+        std::rename(awayLog, printedLog);
         std::fprintf(stderr, "---- end of that log\n");
     }
 }

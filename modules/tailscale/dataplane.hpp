@@ -20,7 +20,7 @@
 // keyed by node key. They start through a DERP relay; disco pings over a
 // UDP socket of our own then look for a direct path to each peer in use
 // and, once one answers, packets take it instead. One thread reads the
-// relay and runs the timers, another reads the socket; send() encrypts on
+// relay, another reads the socket and runs the timers; send() encrypts on
 // the caller's thread.
 namespace chiharu::tailscale {
 

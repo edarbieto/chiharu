@@ -470,7 +470,8 @@ void DataPlane::probeOwnEndpoints(Clock::time_point now)
         return;
     std::optional<Endpoint> server;
     std::vector<Endpoint> endpoints;
-    bool due = false;
+    bool due   = false;
+    int home   = 0;
     {
         std::scoped_lock lock(mutex);
         due = now - lastStun >= (stunned ? stunEvery : stunRetry);
@@ -513,6 +514,7 @@ void DataPlane::probeOwnEndpoints(Clock::time_point now)
         changed = endpoints != ownEndpoints;
         if (changed)
             ownEndpoints = endpoints;
+        home = derpRegion;
     }
     if (changed)
     {
@@ -520,17 +522,27 @@ void DataPlane::probeOwnEndpoints(Clock::time_point now)
         for (const auto& endpoint : endpoints)
             list += " " + text(endpoint);
         std::printf("tailscale: reachable at%s\n", list.c_str());
-        announce(derpRegion, endpoints);
+        announce(home, endpoints);
     }
 }
 
+// The timers run here, not on the relay's thread: reconnecting to a relay
+// blocks for seconds, and pings missed meanwhile would drop a direct path
+// that still works.
 void DataPlane::readSocket(std::stop_token stop)
 {
     std::vector<std::uint8_t> buffer(2048);
+    auto lastTick = Clock::now();
     while (!stop.stop_requested())
     {
+        if (auto now = Clock::now(); now - lastTick >= 100ms)
+        {
+            tick(now);
+            probeOwnEndpoints(now);
+            lastTick = now;
+        }
         pollfd wait{ socket, POLLIN, 0 };
-        if (::poll(&wait, 1, 100) <= 0)
+        if (::poll(&wait, 1, 50) <= 0)
             continue;
         // Everything that has arrived, before waiting again.
         for (;;)
@@ -603,10 +615,10 @@ void DataPlane::run(std::stop_token stop)
             }
         }
         derp.receive(50, onPacket);
-        if (auto now = Clock::now(); now - lastTick >= 100ms)
+        // Without a socket of our own the timers run here.
+        if (auto now = Clock::now(); socket < 0 && now - lastTick >= 100ms)
         {
             tick(now);
-            probeOwnEndpoints(now);
             lastTick = now;
         }
     }

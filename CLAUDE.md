@@ -327,6 +327,14 @@ stream starts and runs at 50-59 fps, round trip ~145 ms (the relay is in
 another city), audio drops often and one 1 s loss burst. Usable for menus,
 not for play: a direct path is needed.
 
+Tailscale with a direct path (same day): at home (forced) it runs as
+locally, round trip 2-3 ms over the LAN. Away, on a phone's mobile data,
+the console is found through the tunnel in seconds and played with no
+PSN step; disco gets through the mobile NAT to the home's public address;
+720p at 5 Mbps, round trip 46-73 ms (as through PSN), 53-60 fps, one
+~15 s cut where the mobile network dropped both the direct path and the
+relay.
+
 Gotcha: an `.nro` runs inside hbmenu's process, so services it leaves
 open stay open after it quits. curl's libnx TLS backend opens csrng (and
 ssl) in `curl_global_init`, which the core runs once, and closes them
@@ -357,8 +365,7 @@ alignment, not the block height.)
 
 ## Pending
 
-- Tailscale: a direct UDP path (disco, STUN), the round trip for consoles
-  through the tunnel, and a README section once the latency is good.
+- Tailscale: a README section (setup with a subnet router).
 - Have a native speaker review the German, French and Italian strings.
 
 ## Testing on the Switch
