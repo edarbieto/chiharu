@@ -17,7 +17,7 @@ if (NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Debug or Release" FORCE)
 endif ()
 
-project(chiharu VERSION 0.1.0 LANGUAGES C CXX)
+project(chiharu VERSION 0.1.1 LANGUAGES C CXX)
 
 # borealis' toolchain file sets CMAKE_<LANG>_FLAGS to bare -I paths, which
 # hides devkitPro's cached platform flags (-march, -mtp=soft, -D__SWITCH__,
